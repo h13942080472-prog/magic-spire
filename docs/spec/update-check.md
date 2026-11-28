@@ -15,11 +15,13 @@
   `spire-godot/update/update_manifest.gd::evaluate` 判定，主页与设置页只显示判定结果。
 - 发布侧同样只有一条链路：`spire-godot/tools/export-patch.ps1` 生成补丁（可选），`spire-godot/tools/update-manifest.ps1` 生成清单，
   `spire-godot/tools/sign-update-manifest.ps1` 签名，三者见「发布侧脚本」。
-- 不含：下载补丁、联网校验包体、主页的补丁提示与自动下载（留给后续的下载与交互）、上传与部署清单（人工动作）、
-  反馈上传。启动时的补丁挂载与版本身份见「引导挂载与版本身份」，清单里补丁条目的匹配见「补丁条目匹配」；检查本身仍不写盘。
+- 不含：主页的补丁提示与自动下载设置项（界面部分）、上传与部署清单（人工动作）、反馈上传。
+  补丁包的下载与落盘见「补丁下载」，启动时的补丁挂载与版本身份见「引导挂载与版本身份」，清单里补丁条目的匹配见「补丁条目匹配」；
+  检查本身仍不写盘：只有补丁下载的字节流入 `staging/`。
 - 模块边界：`spire-godot/update/` 是叶子模块，不引用 `ui`、`core`、`data`、`tests`；
   `core` 与 `data` 也不引用 `update`。发 HTTP 的只有 `spire-godot/update/update_check.gd`。
-- 明文口径：**更新检查只读一个公开文件**。请求不带存档、种子、设备标识、账号或自定义标识头。
+- 明文口径：**更新检查只读公开文件**：清单与它的签名，以及清单点名的补丁包（`offer.patch.url`，失败时 `offer.patch.mirror`）。
+  所有请求都不带存档、种子、设备标识、账号或自定义标识头；下载请求同样不带任何自定义请求头。
 - 生产公钥表（`spire-godot/update/update_keys.gd::KEYS`）恰好一条 `k1`：维护者离线生成的
   RSA-3072 公钥，SPKI PEM，DER sha256 为
   `a4311195c39051d64a0fc5bec6352316eebc9a836d93f0982d52006bcbb8727c`。条目写成三引号 PEM 字面量，
@@ -61,6 +63,7 @@ var store                                # 本机身份来源的注入口（upda
 static func platform_key() -> String     # "android" / "windows-x64" / ""（未覆盖平台）
 static func scripted_run() -> bool       # 引擎带 --script 启动：用例／探针／工具，不是玩家会话（定义在 update_store.gd，此处转调）
 func auto_allowed() -> bool              # 自动检查门槛，见「输入域」
+func auto_download_allowed() -> bool     # 自动下载门槛，补丁下载的接口与信号见「补丁下载」
 
 # 配置真源：spire-godot/project.godot
 [update]
@@ -118,6 +121,8 @@ func begin_mount(to: String) -> bool            # 落盘 mounting 标记；写�
 func mark_boot_succeeded() -> void              # 清标记；提升本进程已挂载的 pending；删除没有条目指向的包
 func reset_for_baseline() -> void               # 清空 patches/、staging/ 与状态，并记下当前基线
 func clear_staging() -> void                    # 清除 staging/ 下的残留
+func staging_path(to: String) -> String         # staging/<to>.pck.part（并确保 staging/ 存在）；版本不合文法或建不出目录时返回 ""；下载只能写这个路径
+func commit_patch(to: String, bytes: int, sha256: String) -> String   # 把下载完的 .part 转正为 pending 补丁；"" 成功，"hash"／"storage" 见「补丁下载」
 
 # spire-godot/update/boot.gd（Node；update/boot.tscn 是 run/main_scene）
 static func start(store, mounter := Callable(), session = null) -> Dictionary   # {"ran":bool,"mounted":String}
@@ -188,7 +193,81 @@ const MAX_PATCH_BYTES = 268435456    # 256 MiB
 - 没有匹配的条目就只给完整包提示——这是清单「退回完整包」的唯一表达：发布侧不为该基线写任何 `from` 条目，客户端不需要也没有 `full_only` 一类的标志。
 - 生产调用点只有 `spire-godot/update/update_check.gd::deliver`，它把 `_identity()` 交给 `evaluate`：注入的 `store` 优先，否则玩家会话
   （`spire-godot/update/update_store.gd::player_session`）里现建默认存储取 `identity()`；`--script` 运行与没有 `pc` 特性的平台不构造存储，身份为空，不匹配补丁。
-- 补丁包本身不带 `.sig`：信任来自已验签清单里的 `bytes` 与 `sha256`，下载与逐块校验属于后续的下载与交互，不在本检查内。
+- 补丁包本身不带 `.sig`：信任来自已验签清单里的 `bytes` 与 `sha256`；包体的下载与整包校验见「补丁下载」，不在本检查内。
+
+## 补丁下载
+
+收束对象：**把 `offer.patch` 描述的补丁包下载、校验并登记为待生效的补丁**。下载入口只有
+`spire-godot/update/update_check.gd::download_patch`，结果入口只有 `::deliver_download`；包体判定只有
+`spire-godot/update/update_manifest.gd::verify_patch_file`；落盘只经 `spire-godot/update/update_store.gd`。
+本节不含主页提示与设置项（界面部分），也不含重启与挂载（挂载见「引导挂载与版本身份」）。
+
+```gdscript
+# spire-godot/update/update_check.gd（增补）
+signal download_changed(download)               # 每次状态迁移发一次；进度不发它
+signal download_progress(received, total)       # 仅 downloading 期间，每 DOWNLOAD_TICK_SECONDS 一次
+const MAX_REDIRECTS=3                           # 只作用于镜像
+const DOWNLOAD_TICK_SECONDS=0.25
+const STALL_SECONDS=30.0                        # 没有新字节的最长时间；不设总时长
+const DOWNLOAD_FAILURES=["network","http","size","hash","redirect","redirect_insecure","redirect_missing","storage","cancelled"]
+var download := {"state":"idle","patch":{},"source":"","reason":"","attempts":[]}
+#   state ∈ idle|downloading|ready|failed；source ∈ ""|url|mirror；reason 为 DOWNLOAD_FAILURES 之一（仅 failed）或 ""；
+#   attempts＝[{"source","reason"}]，每个失败的来源一条，按发生顺序。只读投影：只由 _set_download 改写
+var download_request: HTTPRequest               # 第二个 HTTPRequest 节点，与检查的 request 互不共用
+var download_transport: Callable                # 测试接缝 (url: String, file: String, limit: int) -> int；替身把字节写到 file 后调 deliver_download
+var download_meter: Callable                    # 测试接缝 () -> int：已收字节；缺省读 download_request.get_downloaded_bytes()
+func download_patch(patch: Dictionary) -> void # patch＝offer.patch
+func cancel_download() -> void
+func deliver_download(result: int, status: int, headers: PackedStringArray) -> void   # 唯一下载结果入口
+func auto_download_allowed() -> bool
+static func notice_phase(offer: Dictionary, download_state: Dictionary) -> String     # downloading|ready|none|full|failed|available
+
+# spire-godot/update/update_store.gd（增补）
+const PART_SUFFIX=".pck.part"
+func staging_path(to: String) -> String
+func commit_patch(to: String, bytes: int, sha256: String) -> String
+```
+
+- 触发：`_finish` 在 `offer.kind=="notice"`、`offer.patch` 非空且 `auto_download_allowed()` 为真时，于发出 `checked` 之前调用
+  `download_patch`；启动检查与手动检查走同一处。其它调用方（界面）也只经 `download_patch`。
+- 自动下载门槛（`auto_download_allowed`）：本次运行没有因失败或取消而被抑制，且 `host.display_settings.update_auto_download` 为布尔真；
+  没有 `host`、没有显示设置或设置对象没有该项都为假。检查本身仍不看这个门槛。
+- `download_patch(patch)`：下载进行中时忽略（不发请求、不发信号）；同一 `to` 已 `ready` 时忽略；存储为空（`--script` 且没有注入）、
+  `bytes<=0` 或 `staging_path` 为 `""` → `failed`／`storage`，0 个请求。`state.pending` 正是这个补丁且 `patches/<to>.pck` 通过
+  `verify_patch_file` → 直接 `ready`，0 个请求。其余先 `clear_staging`，再从主链（`patch.url`）开始。
+- 请求形状：`max_redirects=0`（引擎永不自动跟随）、`body_size_limit=patch.bytes`、`download_file=Store.staging_path(patch.to)`、
+  `accept_gzip=false`（落盘字节就是服务器字节）、`use_threads=true`、不带任何自定义请求头；不设总时长（`timeout` 保持引擎默认的不限时），
+  卡住由进度计时器判定。
+- 结果判定（`deliver_download`，每次只判当前来源；不在 `downloading` 时到达的结果——例如取消之后迟到的——一律忽略）：
+
+  | 输入 | 当前来源的结论 |
+  | --- | --- |
+  | `RESULT_SUCCESS` 且状态码 200 | `commit_patch`：`""` → `ready`；`"hash"`／`"storage"` → 该来源失败 |
+  | 状态码 301／302／303／307／308，或 `RESULT_REDIRECT_LIMIT_REACHED` | 主链 → `redirect`（不读 `Location`）；镜像 → 交 `_redirect_target` |
+  | `RESULT_SUCCESS` 且其它状态码 | `http` |
+  | `RESULT_BODY_SIZE_LIMIT_EXCEEDED` | `size` |
+  | `RESULT_DOWNLOAD_FILE_CANT_OPEN`、`RESULT_DOWNLOAD_FILE_WRITE_ERROR` | `storage` |
+  | 其余 `result`（含 `request` 发不出去） | `network` |
+
+- 镜像重定向（`_redirect_target`，全仓唯一读取响应 `Location` 的位置）：头名不分大小写、值去两端空白；没有 `Location` 或值为空 →
+  `redirect_missing`；值不以 `https://` 开头（含相对地址）→ `redirect_insecure`；已跟随 `MAX_REDIRECTS` 跳 → `redirect`；
+  否则 `clear_staging` 后请求新地址。检查顺序即此顺序：第 4 个重定向即使 `Location` 合法也不被请求。主链是桶直链，不跟随任何重定向。
+- 来源失败：先 `clear_staging`，记一条 `attempts`。主链失败且原因不是 `storage` → 换镜像一次（跳数清零，主链与镜像地址相同时照换）；
+  镜像失败，或原因是 `storage`（原因在本机，换源无用）→ `failed`，`reason` 是最后一个来源的原因，并抑制本次运行的自动下载。
+- 取消（`cancel_download`）：只在 `downloading` 时生效。先取消在途请求，再 `clear_staging`，`failed`／`cancelled`，`attempts` 记一条当前来源，
+  不换源；同样抑制本次运行的自动下载。已安装的状态文件与 `active` 包不受影响。
+- 进度与卡住：`downloading` 期间由子节点 `Timer` 每 250 ms 调 `_poll_progress`：发 `download_progress(已收字节, patch.bytes)`；
+  连续 `STALL_SECONDS` 没有新字节 → 取消在途请求，当前来源按 `network` 失败；有字节增长即清零。状态离开 `downloading` 时计时器停止。
+- `commit_patch(to, bytes, sha256)`：`""` 成功——`staging/<to>.pck.part` 通过 `verify_patch_file` 后改名为 `patches/<to>.pck`，再 `write_state`：
+  `from`＝基线（`spire-godot/update/boot.gd::start` 会清掉 `from` 与基线不符的非空状态，缺了它刚下载的包下次启动就被删除）、`pending={to,bytes,sha256}`；
+  `active`、`mounting`、`failed` 原样保留；先前的 `pending` 包若不是 `active` 的包同时删除。`"hash"`：包体不符（含大小不符），`.part` 删除，`state.json` 不变。
+  `"storage"`：改名或写状态失败，`.part` 与已改名的包删除，`state.json` 不变。
+- `notice_phase(offer, download)` 是主页提示阶段的唯一判定（界面只按它的结果建节点）：`downloading`／`ready` 优先于 offer；
+  其后 `offer.kind!="notice"` → `none`；`offer.patch` 为空 → `full`；`failed` 且失败的补丁就是 offer 的补丁 → `failed`；其余 `available`。
+- 写入点各一个：`state.json` 只经 `write_state`；`patches/<to>.pck` 只由 `commit_patch` 从 `.part` 改名而来；`staging/` 里的字节由引擎按
+  `staging_path` 流式写入，删除只经 `clear_staging`；`download` 只经 `_set_download`。`update_check.gd` 自己不删、不改名任何文件。
+- 后端与界面的衔接：自动门槛读 `host.display_settings.update_auto_download`，该设置项由界面部分提供；在它提供之前，生产里没有宿主设置项，
+  自动下载不会发生，`download_patch` 只能由测试替身或后续的界面调用。
 
 ## 输入域
 
@@ -244,6 +323,9 @@ const MAX_PATCH_BYTES = 268435456    # 256 MiB
 - 非 `https://` 的目标即使已在签名清单里也不跳转：`_open_update_url` 先做前缀判断。
 - 公钥表为空时 `evaluate` 返回 `none`／`key`：这是「没有可用公钥」的正确回答，
   不得退化成只看 sha256、只看 HTTPS 或跳过验签。
+- 补丁下载的失败同样静默：不弹窗、不改 `Game` 状态与存档、不改已安装的 `active` 包与状态文件。失败原因是 `DOWNLOAD_FAILURES` 里的固定 ID
+  （`network`、`http`、`size`、`hash`、`redirect`、`redirect_insecure`、`redirect_missing`、`storage`、`cancelled`），只进 `download.reason` 与 `attempts`，
+  规则见「补丁下载」。
 - 落地失败不影响玩家：`project.godot` 缺 `[update]` 时 `manifest_url` 为空 → 门槛不成立，
   一次请求都不发；手动 `check()` 同样不发请求，按 `url` 拒绝且不显示提示。
 
@@ -340,6 +422,9 @@ const MAX_PATCH_BYTES = 268435456    # 256 MiB
 `tests/fixtures/update/` 的 OpenSSL 夹具（公钥 PEM、清单与签名）与两份发布侧脚本产出的两平台夹具
 （`tests/fixtures/update/release-scripts/`：一次性公钥、五份输入（含占位补丁包与元信息）、清单与签名；私钥用后即删）；
 生产键表按 DER sha256 钉住。UI 侧走真实 `main.tscn` 与真实点击，transport 替身回答两次 GET。
+补丁下载只经 `download_transport` 替身取证（规则分类 `update` 的具名 check，见依赖文档），引擎侧三项事实
+（`max_redirects=0` 时 3xx 以 `RESULT_REDIRECT_LIMIT_REACHED` 交回且带响应头、`download_file` 模式下 `body_size_limit` 照样中止、取消之后 `.part` 不再残留）
+由一次本机回环明文 HTTP 探针取证，登记在 `docs/record/verification.md`；
 补丁导出的可行性判定经真实入口 `tools/export-patch.ps1 -CheckOnly` 由 `export_patch_feasibility_domain` 常驻取证，
 导出前的内容包根断言经同一入口的导出模式由 `export_patch_requires_release_packs_root` 取证（不启动引擎）；
 引擎步骤的失败出口（非零退出、空包、日志里的 `ERROR:` 行、最后一步移动失败）经 `-EngineBinary` 接缝指向 `.cmd` 替身，

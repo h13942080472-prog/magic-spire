@@ -13,10 +13,10 @@
 | --- | --- | --- |
 | `spire-godot/update/update_manifest.gd`（新） | 纯函数：`evaluate(manifest_bytes, signature, keys, current, platform, local={})`、`compare(a, b)`、`is_newer`、`is_sha256`；补丁条目校验 `_patch_entry` 与匹配 `_matching_patch`、常量 `PATCH_PLATFORM`、`MAX_PATCH_BYTES`（256 MiB）；schema 1 的解析（唯一 JSON 解析入口 `document`，补丁状态共用）；`Crypto.verify`（SHA-256，RSA PKCS#1 v1.5）；包体判定 `verify_patch_file(path, bytes, sha256)`（只读指定文件，分块哈希） | 除 `verify_patch_file` 读它被指定的那一个文件外无 IO：不访问网络与单例状态；不读 `ProjectSettings`（当前版本与平台都由参数传入）；拒绝原因只有固定枚举 `signature/key/schema/platform/size/json/url`；「已验签但不是更新」用空 `reason`；验签只经 `_verified`，公钥以 `CryptoKey.load_from_string(pem, true)` 加载；键表条目含 `PRIVATE KEY` 时在 `key` 步拒绝；`local` 只喂补丁匹配，`local` 为空（含省略）时回答与不带补丁的清单逐字相同；补丁条目只经 `_patch_entry` 校验、只经 `_matching_patch` 匹配，`from` 对本机基线（`local.baseline`）比较而不对 `current`，`to` 必须等于最新版本且不在 `revoked` 与 `local.failed` 里，多条合格取第一条；坏条目只让该条不合格，已验签清单的完整包提示不受影响；`offer` 只在匹配成功时多一个 `patch` 键；补丁只为 `windows-x64` 匹配；复用 `is_sha256`、`compare`、`HTTPS`，不另写第二套判定 |
 | `spire-godot/update/update_keys.gd`（新；写入 `k1`） | 常量 `KEYS = {key_id: 公钥 PEM}`；现只有 `k1`，条目是三引号 PEM 字面量 | **只放公钥**；不放私钥、口令或任何令牌；恰好一条 `k1`，DER sha256 钉住；轮换先并列加 `k2` 再切换清单 `key_id`；显式传入的空表仍让 `evaluate` 返回 `none`／`key` |
-| `spire-godot/update/update_check.gd`（新） | `check()`、`deliver()`、`manifest_url()`、`platform_key()`、`scripted_run()`（转调 `spire-godot/update/update_store.gd::scripted_run`）、`auto_allowed()`、`keys`、`store` 注入口与 `_identity()`、`transport: Callable` 接缝、`HTTPRequest`（10 秒超时、`max_redirects=0`、`body_size_limit=65536`）、`checked(offer)` | 一次检查最多 2 个 GET；只用 HTTPS；不写盘；不重试；请求不带存档、种子、设备标识、账号或自定义标识头；失败一律静默；`[update]` 只在此文件读取；`deliver` 把 `_identity()` 交给 `evaluate`；`--script` 与非玩家会话下不构造默认 `update_store`（只有显式注入的 `store` 能给出身份，否则身份为空、不匹配补丁） |
+| `spire-godot/update/update_check.gd`（新） | `check()`、`deliver()`、`manifest_url()`、`platform_key()`、`scripted_run()`（转调 `spire-godot/update/update_store.gd::scripted_run`）、`auto_allowed()`、`keys`、`store` 注入口与 `_identity()`、`transport: Callable` 接缝、`HTTPRequest`（10 秒超时、`max_redirects=0`、`body_size_limit=65536`）、`checked(offer)`；补丁下载：第二个 `HTTPRequest` 节点 `download_request`（`max_redirects=0`、`accept_gzip=false`、`body_size_limit`＝声明大小、`download_file`＝`Store.staging_path`）、`download_transport`／`download_meter` 接缝、`download` 状态、`download_patch`、`cancel_download`、`deliver_download`、`auto_download_allowed`、`_redirect_target`、`_source_failed`、`_poll_progress`、`_set_download`、`notice_phase`、`_store()`、`download_changed`／`download_progress` 信号 | 一次检查最多 2 个 GET；只用 HTTPS；检查不写盘，下载字节只流入 `Store.staging_path`，本文件不直接删改 `user://updates` 下任何文件（删除只经 `Store.clear_staging`，转正只经 `Store.commit_patch`）；不重试检查；下载每个来源一条请求流，主链失败换镜像一次；只有镜像可重定向，至多 3 跳、逐跳只认 `https://`，`Location` 只在 `_redirect_target` 读取；`download` 只经 `_set_download` 改写；请求不带存档、种子、设备标识、账号或自定义标识头；失败一律静默；`[update]` 只在此文件读取；`deliver` 把 `_identity()` 交给 `evaluate`；`--script` 与非玩家会话下不构造默认 `update_store`（只有显式注入的 `store` 能给出身份，否则身份为空、不匹配补丁） |
 | `spire-godot/project.godot` | 新增 `[update]` 段：`manifest_url`、`check_on_start`；`run/main_scene` 指向 `res://update/boot.tscn`；`config/name` 不带版本后缀（窗口标题的版本由 `ui/main.gd::_ready` 拼接） | 不改 `application/config/version`、`[feedback]`；不新增 `[autoload]`；`config/custom_user_dir_name*` 不变 |
 | `spire-godot/update/boot.gd`、`spire-godot/update/boot.tscn`（新） | 引导场景与脚本：`start(store, mounter, session)`、`engine_mount(path)`；`_ready` 在玩家会话挂载后以场景路径字符串切到 `res://main.tscn` | 只预载 `update_store.gd` 与 `update_manifest.gd`；不引用 `ui`／`core`／`data`／`tests`；`ProjectSettings.load_resource_pack` 在产品运行时只在 `engine_mount` 一处（发布侧工具 `spire-godot/tools/patch_release_pck.gd` 除外）；`--script` 运行不挂载、不切场景；不触碰 `user://saves/` 与旧档导入标记 |
-| `spire-godot/update/update_store.gd`（新） | 补丁状态与版本身份：`baseline_version`、`effective_version`、`record_mounted`、`identity`、`load_state`、`write_state`、`patch_path`、`mark_failed`、`begin_mount`、`mark_boot_succeeded`、`reset_for_baseline`、`clear_staging`、`valid_version`、`scripted_run`、`player_session`；目录可注入 | 全仓唯一读取 `application/config/version` 的文件、唯一写 `user://updates` 的文件；基线在进程内首次读取后冻结（存进 `Engine` meta，键为私有常量 `BASELINE_KEY`；补丁必然带 `project.binary`；Godot 4.7.2 实测挂载后不重载工程设置，冻结用来防御其它引擎版本的行为变化）；有效版本只由 `record_mounted` 写；版本经 `valid_version` 文法后才拼路径；状态文件经临时文件、回读、改名写入；不联网、不调用 `core/save_store.gd` |
+| `spire-godot/update/update_store.gd`（新） | 补丁状态与版本身份：`baseline_version`、`effective_version`、`record_mounted`、`identity`、`load_state`、`write_state`、`patch_path`、`mark_failed`、`begin_mount`、`mark_boot_succeeded`、`reset_for_baseline`、`clear_staging`、`staging_path`、`commit_patch`、常量 `PART_SUFFIX`、`valid_version`、`scripted_run`、`player_session`；目录可注入 | 全仓唯一读取 `application/config/version` 的文件、唯一写 `user://updates` 的文件；基线在进程内首次读取后冻结（存进 `Engine` meta，键为私有常量 `BASELINE_KEY`；补丁必然带 `project.binary`；Godot 4.7.2 实测挂载后不重载工程设置，冻结用来防御其它引擎版本的行为变化）；有效版本只由 `record_mounted` 写；版本经 `valid_version` 文法后才拼路径；状态文件经临时文件、回读、改名写入；`commit_patch` 只经 `UpdateManifest.verify_patch_file` 判包体，写 `from`＝基线、不碰 `active`／`mounting`／`failed`，`staging_path` 与 `patch_path` 同一文法守卫；不联网、不调用 `core/save_store.gd` |
 | `spire-godot/ui/main.gd`、`spire-godot/ui/feedback_report.gd`、`spire-godot/tools/release_probe.gd`（版本身份） | `ui/main.gd::_ready` 的窗口标题＝`config/name`＋` v`＋有效版本，并在 `_restore_startup` 之后调 `mark_boot_succeeded`；`ui/feedback_report.gd::_capture_context` 读有效版本；`tools/release_probe.gd::run` 读基线版本 | 三处都经 `update_store.gd`，不再直接读版本设置；`update_store` 字段只在玩家会话构造（用例可注入）；不触碰存档 |
 | `spire-godot/ui/display_settings.gd` | `update_check_enabled`、`set_update_check(enabled)`；既有 `user://display-settings.cfg` 的 `update/check_on_start` 一键 | 不新增 `user://` 文件、不新增设置存储；`initialize` 的复位与加载顺序不变；既有 setter 行为不变 |
 | `spire-godot/ui/home_screen.gd`、`spire-godot/ui/main.gd` | 主页 `HomeUpdateNotice`、`HomeUpdateDownload`、`HomeUpdateMirror`（放在主页布局层，不在 `GameHome` 内）；设置页 `UpdateCheckEnabled`、`UpdateCheckNow`、`UpdateCheckStatus`；持有并启动 `update_check`；`open_url` 可替换的跳转接缝 | 主页左侧标题区仍是原来四个子节点；不改开局、继续、设置的入口与布局语义；检查不阻塞主页输入、不改 `Game` 状态与存档；不调用 `command_router` 或 `Game` 的任何写接口；版本比较、验签、解析不在 UI 里出现第二份；宿主在入树前被释放时（`_notification` 的 `NOTIFICATION_PREDELETE`）一并释放未入树的 `update_check` |
@@ -39,7 +39,7 @@
 | `spire-godot/tests/update_cases.gd.uid`、`spire-godot/tests/update_ui_cases.gd.uid`、`spire-godot/tests/fixtures/update/mount_probe.gd.uid`（新） | 引擎生成的脚本 UID 旁文件 | 只经引擎导入写入；不手工编辑 |
 | `spire-godot/tests/source_text.gd`（头注释） | 消费者清单补 `tests/update_cases.gd`（`tests/update_cases.gd::run_ends_with_writable_check` 经 `normalized_text` 读自身源码） | 只改注释；接口与实现不动 |
 | `docs/spec/check-routing-dependencies.md`「允许的边」 | 补 `tests/update_cases.gd` → `tests/source_text.gd` 一条边 | 只加这一条；其余边与计数不动 |
-| `spire-godot/tests/mutations.json` | 为本片具名 check 追加条目（含引导挂载、有效版本与两条新架构判据；补丁匹配、条目校验、身份传递与导出可行性各一条） | 既有条目、`known_gaps` 与冻结清单不变；`find` 仍唯一 |
+| `spire-godot/tests/mutations.json` | 为本片具名 check 追加条目（含引导挂载、有效版本与两条新架构判据；补丁匹配、条目校验、身份传递与导出可行性各一条；补丁下载后端十九条） | 既有条目、`known_gaps` 与冻结清单不变；`find` 仍唯一 |
 | `docs/spec/update-check.md`、`docs/spec/update-check-dependencies.md`、根 `AGENTS.md` 文档入口表、`docs/spec/project-map.md` 目录表 | 本契约落盘 | `docs/spec/` 被取代即删 |
 | `docs/spec/packaging.md` | 流水线加「生成并签名更新清单」一步，链接本契约；两处人工「生成最终 ZIP」步骤的 SHA256 改为引用清单里的值 | 发行 ZIP 的 SHA256 只有清单一个来源，人工步骤不另算；其余打包契约不变；补丁 PCK 的增补：每版发行包仓外归档、可选步骤「生成补丁」（`tools/export-patch.ps1` → 成品叠加验收 → 上传桶与 GitHub Release → 核对公网 → `update-manifest.ps1` → 签名 → 最后上传清单与 `.sig`）、首个含引导场景的版本只发完整包 |
 
@@ -48,7 +48,7 @@
 判据名＝测试里的具名 check（断言标签 `UPDATE <name>:`／`DEP <name>:` 的 `<name>`，也是该 check 的函数名）。
 表与 `tests/update_cases.gd`、`tests/update_ui_cases.gd`、`tests/architecture_cases.gd` 的 update 具名 check
 **双向相等**：一条判据一行，一行只点名一个检查；漏行、多行、改名或幽灵条目都要同批改表。
-本版共 84 条（规则 61、窗口 12、架构 11），按 `tests/<file>.gd::<name>` 逐名核对。
+本版共 103 条（规则 79、窗口 12、架构 12），按 `tests/<file>.gd::<name>` 逐名核对。
 
 | 判据 | 执行它的检查 |
 | --- | --- |
@@ -136,6 +136,25 @@
 | 启动恢复之后清标记并提升本进程已挂载的 pending；未挂载的 pending 不提升 | `tests/update_ui_cases.gd::start_marks_boot_succeeded`（窗口分类 `update`） |
 | 读取 `application/config/version` 的只有 `spire-godot/update/update_store.gd::baseline_version`（扫描全部 `.gd`） | `tests/architecture_cases.gd::version_read_single_entry`（规则分类 `architecture`） |
 | `user://updates` 只由 `spire-godot/update/update_store.gd` 提及（扫描全部 `.gd`） | `tests/architecture_cases.gd::update_store_is_single_writer`（规则分类 `architecture`） |
+| 主链下载完成并校验通过后登记为 pending：`patches/<to>.pck` 通过 `verify_patch_file`、`staging/` 为空、`state.pending` 与 `from`（基线）正确、`download.state==ready` | `tests/update_cases.gd::download_streams_verifies_and_stages`（规则分类 `update`） |
+| 下载提交写 `from`＝基线：下一次 `spire-godot/update/boot.gd::start` 挂载刚下载的包而不是 `reset_for_baseline` | `tests/update_cases.gd::download_commit_records_baseline`（规则分类 `update`） |
+| 下载提交保留 `active` 条目与它的包；被取代的 pending 包删除 | `tests/update_cases.gd::download_commit_keeps_active_pack`（规则分类 `update`） |
+| 已暂存且通过校验的 pending 不再下载（0 个请求，直接 `ready`）；校验不过的重新下载 | `tests/update_cases.gd::download_reuses_staged_pending`（规则分类 `update`） |
+| 下载进行中、或同一补丁已 `ready` 时再次调用 `download_patch` 不发请求、不发信号 | `tests/update_cases.gd::download_ignores_reentry`（规则分类 `update`） |
+| 取消：删 `.part`、状态文件逐字节不变、`active` 包在、`failed`／`cancelled`、不换镜像；之后迟到的完成被忽略；空闲时取消无变化 | `tests/update_cases.gd::download_abort_cleans_part_file`（规则分类 `update`） |
+| 主链包体哈希不符 → 删 `.part`、恰好再请求镜像一次；镜像正确则 `ready`，两源都坏则 `failed`／`hash` | `tests/update_cases.gd::download_hash_mismatch_falls_back_once`（规则分类 `update`） |
+| 两个来源的请求都以 `patch.bytes` 为上限；超限是 `size`；恰好 `bytes` 字节成功，少一字节是 `hash` | `tests/update_cases.gd::download_size_limit_aborts`（规则分类 `update`） |
+| 主链的 3xx（含 `RESULT_REDIRECT_LIMIT_REACHED`）判 `redirect` 并换镜像，其 `Location` 从不被请求 | `tests/update_cases.gd::download_main_redirect_fails_over`（规则分类 `update`） |
+| 失败原因域：网络类 → `network`，非 200 → `http`，下载文件无法打开或写入 → `storage` 且不换源，提交写不进 → `storage`，无存储 → `storage` 且 0 个请求 | `tests/update_cases.gd::download_failure_reason_domain`（规则分类 `update`） |
+| 两个来源都在写出半截 `.part` 后失败：恰好 2 个请求、`staging/` 为空、状态文件逐字节不变、`active` 包不变 | `tests/update_cases.gd::download_failure_keeps_installed_state`（规则分类 `update`） |
+| 失败或取消之后，本次运行的再次检查不再自动下载，阶段保持 `failed` | `tests/update_cases.gd::auto_download_suppressed_after_failure`（规则分类 `update`） |
+| 镜像的重定向只认绝对 `https://`：`http://`、相对地址、其它协议、大写协议都判 `redirect_insecure` 且从不被请求 | `tests/update_cases.gd::mirror_redirect_requires_https`（规则分类 `update`） |
+| 镜像的重定向缺 `Location`（无头、空值、别的头名）判 `redirect_missing` | `tests/update_cases.gd::mirror_redirect_needs_location`（规则分类 `update`） |
+| 镜像至多跟随 3 跳（镜像侧共 4 个请求）；第 4 个重定向判 `redirect` 且其 `Location` 从不被请求；头名不分大小写、值去两端空白；每跳前 `staging/` 为空 | `tests/update_cases.gd::mirror_redirect_hop_limit`（规则分类 `update`） |
+| 自动下载只随玩家设置：关着 0 个请求，打开后下一次检查 1 个请求；无宿主或设置对象没有该项为关 | `tests/update_cases.gd::auto_download_respects_settings_toggle`（规则分类 `update`） |
+| 30 秒没有新字节判 `network` 并换镜像，镜像也卡住则 `failed`；字节持续增长不判卡住；每拍发布（已收，声明大小） | `tests/update_cases.gd::download_stall_fails_over`（规则分类 `update`） |
+| 主页提示阶段的唯一判定 `notice_phase`：下载中与就绪优先，其后无提示、完整包、失败（限同一补丁）、可更新 | `tests/update_cases.gd::notice_phase_domain`（规则分类 `update`） |
+| 响应的 `Location` 只在 `spire-godot/update/update_check.gd::_redirect_target` 读取（扫描更新面） | `tests/architecture_cases.gd::update_redirect_single_entry`（规则分类 `architecture`） |
 
 ## 单一路径（邻接表）
 
@@ -159,6 +178,11 @@
 | 签名（发布侧） | `spire-godot/tools/sign-update-manifest.ps1` | 签名前先调 `spire-godot/tools/update-manifest-check.ps1::Assert-UpdateManifest` 回读自检；`spire-godot/tools/sign-update-manifest.ps1::Read-KeyTable` 读 `spire-godot/update/update_keys.gd::KEYS`，`spire-godot/tools/sign-update-manifest.ps1::Invoke-OpenSsl` 签名与复核 | `spire-godot/tests/update_cases.gd::release_scripts_manifest_interops`；`spire-godot/tests/architecture_cases.gd::update_sign_single_entry`（唯一 `openssl dgst -sign`）、`::update_signature_write_single_entry`（唯一 `.sig` 写出点） |
 | 版本身份 | `spire-godot/update/update_store.gd::baseline_version`（基线）、`::effective_version`（有效版本） | `::record_mounted`（有效版本的唯一写入，只由 `spire-godot/update/boot.gd::start` 调用）；窗口标题 `spire-godot/ui/main.gd::_ready`、反馈报告 `spire-godot/ui/feedback_report.gd::_capture_context`、清单判定 `spire-godot/update/update_check.gd::deliver` 读有效版本；`spire-godot/tools/release_probe.gd::run` 读基线 | `spire-godot/tests/update_cases.gd::effective_version_follows_mount`、`::effective_version_requires_mount`；`spire-godot/tests/update_ui_cases.gd::mounted_version_reaches_title_and_report`、`::unmounted_patch_reports_baseline`；`spire-godot/tests/architecture_cases.gd::version_read_single_entry`（唯一读取点） |
 | 挂载 | `spire-godot/update/boot.gd::start` | `::engine_mount`（产品运行时唯一的 `load_resource_pack`）；`spire-godot/update/update_manifest.gd::verify_patch_file`、`::is_newer`；`spire-godot/update/update_store.gd::begin_mount`、`::mark_failed`、`::reset_for_baseline` | `spire-godot/tests/update_cases.gd::boot_mounts_verified_pending`、`::boot_skips_bad_patch_and_records_failure`、`::boot_resets_on_baseline_change`、`::boot_replaces_active_with_pending`、`::boot_falls_back_to_active_when_pending_fails`、`::boot_skips_crash_residue`、`::boot_is_inert_under_script`、`::child_reaper_stops_a_hung_child`、`::wait_or_reap`、`::run_ends_with_writable_check`、`::engine_mounter_loads_a_real_pack`（子进程里挂载，探针 `spire-godot/tests/fixtures/update/mount_probe.gd`）、`::suite_leaves_res_build_writable`、`::main_scene_is_boot_scene`、`::patch_file_verification_domain` |
+| 补丁下载 | `spire-godot/update/update_check.gd::download_patch`（结果入口 `::deliver_download`） | `::_begin_request`、`::_send_download`（第二个 `HTTPRequest` 与 `download_transport` 接缝）、`::_source_failed`（换源与失败）、`::cancel_download`、`::_poll_progress`、`::_set_download`（`download` 的唯一写入者）；落盘经 `spire-godot/update/update_store.gd::staging_path`、`::commit_patch`、`::clear_staging`，包体判定 `spire-godot/update/update_manifest.gd::verify_patch_file` | `spire-godot/tests/update_cases.gd` 的下载具名 check（`download_*`、`mirror_redirect_*`、`auto_download_*`）；`spire-godot/tests/architecture_cases.gd::update_http_single_entry`（唯一 HTTP 文件） |
+| 重定向跟随 | `spire-godot/update/update_check.gd::_redirect_target` | 只在 `::_redirected` 被调用；`Location` 只在这里读取 | `spire-godot/tests/update_cases.gd::mirror_redirect_requires_https`、`::mirror_redirect_needs_location`、`::mirror_redirect_hop_limit`、`::download_main_redirect_fails_over`；`spire-godot/tests/architecture_cases.gd::update_redirect_single_entry` |
+| 下载提交 | `spire-godot/update/update_store.gd::commit_patch` | `::staging_path`、`::patch_path`、`::write_state`；包体判定只经 `spire-godot/update/update_manifest.gd::verify_patch_file` | `spire-godot/tests/update_cases.gd::download_streams_verifies_and_stages`、`::download_commit_records_baseline`、`::download_commit_keeps_active_pack` |
+| 自动下载门槛 | `spire-godot/update/update_check.gd::auto_download_allowed` | 读 `host.display_settings.update_auto_download`（设置项由界面部分提供）；触发点只有 `::_finish` | `spire-godot/tests/update_cases.gd::auto_download_respects_settings_toggle`、`::auto_download_suppressed_after_failure` |
+| 主页提示阶段 | `spire-godot/update/update_check.gd::notice_phase` | 纯函数，读 `offer` 与 `download` | `spire-godot/tests/update_cases.gd::notice_phase_domain` |
 | 补丁状态与用户目录 | `spire-godot/update/update_store.gd::write_state`（唯一写 `state.json`） | `::load_state`、`::patch_path`、`::mark_boot_succeeded`、`::clear_staging`；`user://updates` 只在该文件出现 | `spire-godot/tests/update_cases.gd::store_rejects_hostile_state`；`spire-godot/tests/architecture_cases.gd::update_store_is_single_writer` |
 | 启动证明 | `spire-godot/ui/main.gd::_ready` 在 `_restore_startup` 之后调 `spire-godot/update/update_store.gd::mark_boot_succeeded` | 只提升本进程已挂载的 pending；玩家会话才构造 `update_store` | `spire-godot/tests/update_ui_cases.gd::start_marks_boot_succeeded` |
 
@@ -183,7 +207,7 @@
   `openssl dgst -sign` 以外的签名原语——`openssl pkeyutl -sign`、.NET `SignData`／`SignHash`、引擎 `Crypto.sign`
   （现只在测试助手 `tests/update_cases.gd::signature_of`，签内存里的测试密钥）。PowerShell `<# #>` 块注释里的令牌
   按代码算，只会误红、不会漏报。
-- 后续的下载安装阶段若要把下载的清单或 `.sig` 落到 `user://`，`tests/architecture_cases.gd::update_signature_write_single_entry` 或
+- 若要把下载的清单或 `.sig` 落到 `user://`，`tests/architecture_cases.gd::update_signature_write_single_entry` 或
   `tests/architecture_cases.gd::update_manifest_write_single_entry` 会具名变红：须同批更新这两条判据的期望集合与本文件，
   不得靠把「点名 `.sig`／清单键」与「写文件」拆到不同作用域让判据转绿。
 - 引导挂载的机械判据只在门禁替身与一次子引擎进程里的真实 `load_resource_pack` 上取证；真实导出成品上的行为没有机械判据，只有人工取证
@@ -195,7 +219,10 @@
   门禁抓不到——用例只注入补丁目录，静态读取走默认的 `user://updates`，而用例从不读真实用户目录。
   `tests/update_cases.gd::effective_version_requires_mount` 只钉住等价的另一种缺陷：引擎拒绝挂载时仍记录有效版本。
 - 补丁导出在真实成品上的行为没有常驻门禁：`tools/package.ps1` 出基线包（它断言 `PACKS_ROOT` 为发布值 `adjacent`）后 `tools/export-patch.ps1` 的真实导出、
-  内容包被改一字节时的拒绝与无输出，只能实跑取证，结果登记在验证记录；成品叠加启动、公网上传与下载、重定向与镜像回退属后续的下载与交互。
+  内容包被改一字节时的拒绝与无输出，只能实跑取证，结果登记在验证记录；成品叠加启动没有常驻门禁；公网上传与下载、重定向与镜像回退的公网链路也只能人工取证（下载只在传输替身上有机械判据）。
+- 补丁下载的机械判据都在传输替身上；真实 `https`、公网桶直链与 GitHub 的 302 链、成品里的下载线程、主线程上 `commit_patch` 对大包的同步校验耗时没有常驻判据。
+  引擎侧三项事实（3xx 以 `RESULT_REDIRECT_LIMIT_REACHED` 交回且带响应头、`download_file` 模式下体积上限照样中止、取消之后不残留 `.part`）
+  由一次本机回环明文 HTTP 探针取证，结果登记在 `docs/record/verification.md`，不是常驻门禁。
 - 补丁导出与补丁条目的拒绝路径中，`export-patch.ps1` 的参数拒绝、基线源取不到（除 `baseline-unavailable` 一行）、`update-manifest.ps1` 的补丁参数拒绝没有常驻门禁，
   证据是脚本实跑日志；`export_patch_feasibility_domain` 只钉住可行性判定本身，`export_patch_requires_release_packs_root` 只钉住导出前的内容包根断言，
   两条引擎步骤判据钉住失败出口的清理。`Assert-UpdateManifest` 的补丁条目回读规则由 `update_manifest_patch_entries_are_judged` 常驻钉住。

@@ -19,6 +19,8 @@ const STATE_FILE="state.json"
 const PATCHES="patches"
 const STAGING="staging"
 const PATCH_SUFFIX=".pck"
+# A download in flight is written here, never under patches/: only commit_patch moves it over.
+const PART_SUFFIX=".pck.part"
 # Process-level storage of the effective version: the Engine singleton lives as long as the
 # process, so it outlives the boot scene and any script cache that is dropped with it.
 const EFFECTIVE_KEY="update_store_effective_version"
@@ -141,6 +143,46 @@ func patch_path(to: String) -> String:
  if not valid_version(to): return ""
  return root.path_join(PATCHES).path_join(to+PATCH_SUFFIX)
 
+# staging/<to>.pck.part, the only path a download may stream into, or "" when `to` is not a legal
+# version (same grammar guard as patch_path) or the staging directory cannot be created. The
+# directory is created here because the engine's download file mode does not create it.
+func staging_path(to: String) -> String:
+ if not valid_version(to): return ""
+ if not _ensure(root.path_join(STAGING)): return ""
+ return root.path_join(STAGING).path_join(to+PART_SUFFIX)
+
+# Turns a finished download into the pending patch. The answer is "" on success; "hash" when the
+# part file is not the declared pack (size or digest, judged by UpdateManifest.verify_patch_file
+# only: the part is deleted, state.json stays); "storage" when the pack could not be moved or the
+# state could not be written (the part and the moved pack are deleted, state.json stays).
+# state.from is recorded as the baseline: boot.gd drops a non-blank state whose from differs from
+# the baseline, so a pending entry without it would be cleared at the next start. active,
+# mounting and failed are carried over untouched.
+func commit_patch(to: String, bytes: int, sha256: String) -> String:
+ var part=staging_path(to)
+ var target=patch_path(to)
+ if part.is_empty() or target.is_empty(): return "storage"
+ if not Manifest.verify_patch_file(part,bytes,sha256):
+  _drop(part)
+  return "hash"
+ var state=load_state()
+ var previous=String(state.pending.get("to",""))
+ if not _ensure(root.path_join(PATCHES)):
+  _drop(part)
+  return "storage"
+ _drop(target)
+ if DirAccess.rename_absolute(ProjectSettings.globalize_path(part),ProjectSettings.globalize_path(target))!=OK:
+  _drop(part)
+  return "storage"
+ state.from=baseline_version()
+ state.pending={"to":to,"bytes":bytes,"sha256":sha256}
+ if not write_state(state):
+  _drop(target)
+  return "storage"
+ # The superseded pending pack is unreferenced now, unless it is the active one.
+ if not previous.is_empty() and previous!=to and previous!=String(state.active.get("to","")): _drop(patch_path(previous))
+ return ""
+
 # Records `to` as failed, drops every entry that names it and deletes its pack. Idempotent.
 func mark_failed(to: String) -> void:
  var state=load_state()
@@ -193,6 +235,9 @@ func reset_for_baseline() -> void:
 func clear_staging() -> void:
  for name in _files(root.path_join(STAGING)):
   DirAccess.remove_absolute(ProjectSettings.globalize_path(root.path_join(STAGING).path_join(name)))
+
+static func _drop(path: String) -> void:
+ if not path.is_empty() and FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 static func _files(directory: String) -> Array:
  var names=[]
