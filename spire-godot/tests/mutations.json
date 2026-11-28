@@ -1355,7 +1355,7 @@
     "update_redirect_single_entry": {
       "file": "update/update_check.gd",
       "find": " _fail(\"network\" if result!=HTTPRequest.RESULT_SUCCESS else \"http\")",
-      "replace": " var _seen=\"location:\" in String(_headers).to_lower()\n _fail(\"network\" if result!=HTTPRequest.RESULT_SUCCESS else \"http\")",
+      "replace": " var _seen=\"location:\" in \"\".join(_headers).to_lower()\n _fail(\"network\" if result!=HTTPRequest.RESULT_SUCCESS else \"http\")",
       "suite": "architecture"
     }
   }
