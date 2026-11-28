@@ -306,6 +306,8 @@ func _send_download(url: String) -> int:
  var file="" if held==null else String(held.staging_path(String(download.patch.get("to",""))))
  # download_patch judged the path once; a staging directory that became unusable since is a local
  # storage failure, not a reason to receive the body in memory (and it never changes the source).
+ # Invariant: returning OK means this function already finished the attempt (the failure is
+ # reported above), so the caller _begin_request must not add a "network" failure on top.
  if file.is_empty():
   _source_failed("storage")
   return OK
