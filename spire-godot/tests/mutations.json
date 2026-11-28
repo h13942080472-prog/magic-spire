@@ -1043,8 +1043,8 @@
     },
     "transport_failures_are_silent": {
       "file": "update/update_check.gd",
-      "find": "if result==HTTPRequest.RESULT_SUCCESS and status==200:",
-      "replace": "if result==HTTPRequest.RESULT_SUCCESS:",
+      "find": "if result==HTTPRequest.RESULT_SUCCESS and status==200:\n  if _stage==\"manifest\":",
+      "replace": "if result==HTTPRequest.RESULT_SUCCESS:\n  if _stage==\"manifest\":",
       "suite": "update",
       "execution": "ui"
     },
@@ -1374,8 +1374,8 @@
     },
     "patch_offer_waits_when_auto_off": {
       "file": "ui/main.gd",
-      "find": "\"size\":\"%.1f\" % (float(patch.get(\"bytes\",0))/1048576.0)",
-      "replace": "\"size\":\"%.1f\" % (float(offer.get(\"bytes\",0))/1048576.0)",
+      "find": "\"size\":_update_size_text(patch.get(\"bytes\",0))",
+      "replace": "\"size\":_update_size_text(offer.get(\"bytes\",0))",
       "suite": "update",
       "execution": "ui"
     },

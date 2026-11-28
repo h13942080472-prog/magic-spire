@@ -321,10 +321,10 @@ func _home_update_notice() -> void:
  var title: Label
  match phase:
   "full":
-   var params={"version":String(offer.get("version","")),"size":"%.1f" % (float(offer.get("bytes",0))/1048576.0)}
+   var params={"version":String(offer.get("version","")),"size":_update_size_text(offer.get("bytes",0))}
    title=_label(_text("ui.update.notice.revoked","当前版本已撤回，建议更新到 {version}（约 {size} MB）",params) if offer.get("revoked",false) else _text("ui.update.notice","发现新版本 {version}（约 {size} MB）",params),18,GOLD)
   "available":
-   title=_label(_text("ui.update.patch.notice","可更新到 {version}（补丁约 {size} MB）",{"version":target,"size":"%.1f" % (float(patch.get("bytes",0))/1048576.0)}),18,GOLD)
+   title=_label(_text("ui.update.patch.notice","可更新到 {version}（补丁约 {size} MB）",{"version":target,"size":_update_size_text(patch.get("bytes",0))}),18,GOLD)
   "downloading":
    title=_label(_text("ui.update.patch.downloading","正在下载 {version}…",{"version":target}),18,GOLD)
   "ready":
@@ -367,6 +367,10 @@ func _update_notice_button(row: HBoxContainer, node_name: String, text: String, 
  var button=_button(text,fn,color)
  button.name=node_name;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  button.add_theme_font_size_override("font_size",16);row.add_child(button)
+
+# Megabytes with one decimal, the one size format of the update notices.
+static func _update_size_text(bytes) -> String:
+ return "%.1f" % (float(bytes)/1048576.0)
 
 # The three redirect failures share one player-facing reason; the stable ID stays on the node meta.
 func _update_reason_text(reason: String) -> String:
