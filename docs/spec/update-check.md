@@ -347,7 +347,8 @@ func _on_update_download_progress(received: int, total: int) -> void  # 只改�
 - 请求：HTTPS GET 清单 → HTTPS GET `<manifest_url>.sig`；`timeout=10`、`max_redirects=0`、
   `body_size_limit=65536`；一次检查**最多两个**请求，不重试、不轮询。
 - 自动检查门槛（`auto_allowed`，四条全真才发）：引擎不是 `--script` 启动（玩家会话）、
-  `[update] check_on_start` 为真、玩家开关 `update_check_enabled` 为真、
+  `[update] check_on_start` 为真、玩家开关 `update_check_enabled` 为真（无宿主即未挂到主界面时不读该开关，其余三条照判；
+  真实入口由 `ui/main.gd` 挂宿主后才调用）、
   `manifest_url` 以 `https://` 开头。由 `ui/main.gd` 在 `render` 之后以 `call_deferred`
   启动一次，**不阻塞**主页。
 - 手动检查：设置页「立即检查」直接调 `check()`，与启动开关无关；开关的语义只是

@@ -5417,3 +5417,13 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
 - 窗口门禁（`tools/check.ps1 -UIOnly -UISuite update,home,interface,display -KeepGoing`，运行 `20261128T175819286-67056`）：`update`、`home` PASS；`display`、`interface` FAIL（`UI FAIL: 2220 assertions`，32 条错误行）；错误行去重后与加固者终轮日志逐行一致。日志无 `resources still in use` 与 `ObjectDB instances were leaked`。
 - 突变（`tools/check-mutation.ps1 -Check <名>`）35 条逐条变红并逐字节还原：本批新登记 5 条，另含 `update/update_check.gd` 既有 28 条、`update_redirect_single_entry`、`run_ends_with_writable_check`、`suite_leaves_res_build_writable`。该工具在同一进程里连续多条调用时，约半数条目被判「Child check must fail without changing source during execution」，而子日志里被点名的 check 已变红；这些条目逐条单独起进程重跑后均判 RED。
 - 未验证：`auto_allowed()` 在没有宿主时的答案未钉（现行实现在 URL 合法时为真）；真实 `https`、成品里的下载线程；Android。
+
+## 2026-11-29 旧存档夹具补新设置键（`tests/persistence_cases.gd::legacy_settings`、`docs/spec/update-check.md`）
+
+域：规则分类 `persistence` 的旧存档夹具与 `auto_allowed` 门槛一条的文档措辞；产品代码未改。沙盒 `%APPDATA%` 为工作区外的独立目录；真实 `%APPDATA%\Godot\app_userdata` 开工与交回时目录名与修改时间一致。
+
+- 夹具把 `update_auto_download` 移出缺省值（紧挨 `update_check_enabled`），修复 `legacy_source_is_the_newest_directory_with_a_readable_save` 的 `at_default=["update/auto_download"]`。
+- 文档：「自动检查门槛」补写无宿主时不读玩家开关、其余三条照判；与 `update/update_check.gd::auto_allowed` 一致。
+- 规则门禁（`tools/check.ps1 -Suite persistence -KeepGoing -TimeoutSeconds 1200`，运行 `20261128T211041726-25952`）：`SUITE RESULT: persistence PASS`，`PASS: 2071 assertions`，无 `ERROR:` 行；日志无 `resources still in use` 与 `ObjectDB instances were leaked`。
+- 其它门禁：`tools/check-docs.ps1` `DOCS PASS: 53 rule-class document(s), 4234 reference(s) checked`；`tools/check-index.ps1` 先报漂移，`-Write` 后复检 `CHECK INDEX PASS`（零漂移）。
+- 未验证：`auto_allowed()` 无宿主态仍未钉成 check（按指派不新增）。
