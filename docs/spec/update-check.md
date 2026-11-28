@@ -63,6 +63,7 @@ var store                                # 本机身份来源的注入口（upda
 static func platform_key() -> String     # "android" / "windows-x64" / ""（未覆盖平台）
 static func scripted_run() -> bool       # 引擎带 --script 启动：用例／探针／工具，不是玩家会话（定义在 update_store.gd，此处转调）
 func auto_allowed() -> bool              # 自动检查门槛，见「输入域」
+var scripted_override                    # 测试接缝：缺省 null 不生效；设为 bool 时替换 scripted_run() 的判定（false＝玩家会话），只供用例越过「--script 永不自动检查」去判门槛的其余几条
 func auto_download_allowed() -> bool     # 自动下载门槛，补丁下载的接口与信号见「补丁下载」
 
 # 配置真源：spire-godot/project.godot
@@ -236,7 +237,7 @@ func commit_patch(to: String, bytes: int, sha256: String) -> String
 - 自动下载门槛（`auto_download_allowed`）：本次运行没有因失败或取消而被抑制，且 `host.display_settings.update_auto_download` 为布尔真；
   没有 `host`、没有显示设置或设置对象没有该项都为假。检查本身仍不看这个门槛。
 - `download_patch(patch)`：下载进行中时忽略（不发请求、不发信号）；同一 `to` 已 `ready` 时忽略；存储为空（`--script` 且没有注入）、
-  `bytes<=0` 或 `staging_path` 为 `""` → `failed`／`storage`，0 个请求。`state.pending` 正是这个补丁且 `patches/<to>.pck` 通过
+  `bytes<=0` 或 `staging_path` 为 `""` → `failed`／`storage`，0 个请求；开始之后发请求前 `staging_path` 变为 `""`（`staging/` 变得建不出来）同样 `failed`／`storage`、不发请求、不换镜像。`state.pending` 正是这个补丁且 `patches/<to>.pck` 通过
   `verify_patch_file` → 直接 `ready`，0 个请求。其余先 `clear_staging`，再从主链（`patch.url`）开始。
 - 请求形状：`max_redirects=0`（引擎永不自动跟随）、`body_size_limit=patch.bytes`、`download_file=Store.staging_path(patch.to)`、
   `accept_gzip=false`（落盘字节就是服务器字节）、`use_threads=true`、不带任何自定义请求头；不设总时长（`timeout` 保持引擎默认的不限时），
@@ -252,7 +253,7 @@ func commit_patch(to: String, bytes: int, sha256: String) -> String
   | `RESULT_DOWNLOAD_FILE_CANT_OPEN`、`RESULT_DOWNLOAD_FILE_WRITE_ERROR` | `storage` |
   | 其余 `result`（含 `request` 发不出去） | `network` |
 
-- 镜像重定向（`_redirect_target`，全仓唯一读取响应 `Location` 的位置）：头名不分大小写（名两端的空白也忽略）、值去两端空白；出现多个 `Location` 头时只认第一个，它无效就失败，不看后面的；没有 `Location` 或值为空 →
+- 镜像重定向（`_redirect_target`；除反馈上传自己的 Apps Script 跳转 `ui/feedback_report.gd::_completed` 外，全仓唯一读取响应 `Location` 的位置——后者信任固定主机、只认 302／303、自有跳数与 GET 探测，不是补丁下载的同一语义，由允许清单显式放行）：头名不分大小写（名两端的空白也忽略）、值去两端空白；出现多个 `Location` 头时只认第一个，它无效就失败，不看后面的；没有 `Location` 或值为空 →
   `redirect_missing`；值不以 `https://` 开头（含相对地址）→ `redirect_insecure`；已跟随 `MAX_REDIRECTS` 跳 → `redirect`；
   否则 `clear_staging` 后请求新地址。检查顺序即此顺序：第 4 个重定向即使 `Location` 合法也不被请求。主链是桶直链，不跟随任何重定向。
 - 来源失败：先 `clear_staging`，记一条 `attempts`。主链失败且原因不是 `storage` → 换镜像一次（跳数清零，主链与镜像地址相同时照换）；
@@ -263,7 +264,7 @@ func commit_patch(to: String, bytes: int, sha256: String) -> String
   连续 `STALL_SECONDS` 没有新字节 → 取消在途请求，当前来源按 `network` 失败；有字节增长即清零。状态离开 `downloading` 时计时器停止。
 - `commit_patch(to, bytes, sha256)`：`""` 成功——`staging/<to>.pck.part` 通过 `verify_patch_file` 后改名为 `patches/<to>.pck`，再 `write_state`：
   `from`＝基线（`spire-godot/update/boot.gd::start` 会清掉 `from` 与基线不符的非空状态，缺了它刚下载的包下次启动就被删除）、`pending={to,bytes,sha256}`；
-  `active`、`mounting`、`failed` 原样保留；先前的 `pending` 包若不是 `active` 的包同时删除。`"hash"`：包体不符（含大小不符），`.part` 删除，`state.json` 不变。
+  `active`、`mounting`、`failed` 原样保留；先前的 `pending` 包若不是 `active` 的包同时删除。改名前先删同名目标包 `patches/<to>.pck`（同版本已有包时被覆盖；改名失败则该同名包已不在）。`"hash"`：包体不符（含大小不符），`.part` 删除，`state.json` 不变。
   `"storage"`：改名或写状态失败，`.part` 与已改名的包删除，`state.json` 不变。
 - `notice_phase(offer, download)` 是主页提示阶段的唯一判定（界面只按它的结果建节点）：`downloading`／`ready` 优先于 offer；
   其后 `offer.kind!="notice"` → `none`；`offer.patch` 为空 → `full`；`failed` 且失败的补丁就是 offer 的补丁 → `failed`；其余 `available`。
