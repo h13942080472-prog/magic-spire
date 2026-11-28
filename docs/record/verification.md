@@ -5376,3 +5376,17 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
   其中 `download_hash_mismatch_falls_back_once` 与 `update_redirect_single_entry` 首轮被工具判为运行期失败（测试里未设防的下标、不能编译的注入语句），已修正后重跑变红。
 - 未接线：自动下载读 `host.display_settings.update_auto_download`，该设置项属界面部分；在它落地之前，玩家会话里没有任何路径调用 `download_patch`，本条证据只在传输替身上成立。
 - 未验证：真实 `https`、公网桶直链与 GitHub 302 链；成品里的下载线程；`commit_patch` 在主线程同步校验大包的耗时；Android。
+
+## 2026-11-29 主页补丁提示与自动下载设置（`ui/main.gd`、`ui/display_settings.gd`、三语本地化、`tests/update_ui_cases.gd`）
+
+域：主页补丁提示的分阶段渲染、进度原地更新、取消／重试／网页下载、就绪后的立即重启与稍后、整包提示同址单按钮、设置项 `update/auto_download`；窗口分类 `update`、`home`、`interface`、`display`，规则分类 `update`、`architecture`、`localization`、`runner`。下载判定本身见上一条。
+基线 HEAD `4912688`，本条验证的源码即 HEAD `a18ed9a`（门禁在该提交的内容上运行）。沙盒 `%APPDATA%` 为 `C:\1\magic-spire\tmp\io-patch-mount\p3u\appdata`；真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
+
+- 规则门禁（`tools/check.ps1 -Suite update,architecture,localization,runner -KeepGoing`，运行 `20261128T145510184-66696`）：`localization`、`update` PASS；`architecture`、`runner` FAIL，共 39 条 `ERROR:`，与基线 `232e9ac` 同分类的运行 `20261128T133910390-68228` 排序后逐行相同，均为本片之外的既有红。`before==after`，文档阶段 `passed`。
+  首轮（运行 `20261128T144752509-63136`）多出 2 条 `G4 single_eligibility_implementation`：失败文案的参数字典键 `"reason"` 被判为界面里的第二个原因写入点；占位符改名为 `{cause}` 后消失。
+- 窗口门禁（`tools/check.ps1 -UIOnly -UISuite update,home,interface,display -KeepGoing`，运行 `20261128T150046707-66696`）：`update` PASS（156 条断言）、`home` PASS；`display`、`interface` FAIL，共 32 条 `ERROR:`；基线 `232e9ac` 同命令运行 `20261128T150654020-55584` 同为 32 条，排序后逐行相同（`update` 86 条断言）。
+- 其它门禁：`tools/check-index.ps1` 零漂移（退出 0）；`tools/check-docs.ps1` `DOCS PASS: 53 rule-class document(s), 4203 reference(s) checked`；`build_state_readers.gd --write` 后无剩余漂移。
+- 突变（`tools/check-mutation.ps1 -Check <名>`）十五条逐条变红并逐字节还原（`MUTATION SUMMARY: 15/15`，`worktree unchanged=True`），还原后哈希前缀 `ui/main.gd` `EE3A3B9AD087`、`ui/display_settings.gd` `E4E86159FF7B`：
+  `patch_offer_auto_downloads_on_start`、`download_progress_updates_in_place`、`patch_offer_waits_when_auto_off`、`install_now_starts_download`、`cancel_offers_retry_and_web`、`ready_offers_restart_and_later`、`restart_launches_then_quits`、`later_hides_notice_for_session`、`both_sources_failed_shows_reason`、`retry_restarts_from_main`、`web_download_opens_full_page`、`full_notice_single_button_when_same_link`、`auto_download_toggle_persists`、既有的 `toggle_off_skips_startup`（扩展断言后复核）、`update_restart_single_entry`。
+- 接线：`patch_offer_auto_downloads_on_start` 在真实 `main.tscn` 上、显示设置保持出厂默认（不注入 `update_auto_download`），`check()` 给出带补丁的 offer 后恰好 1 个下载请求，经 `update_check.gd::_finish` 读真实宿主的设置发起。`--script` 下延迟的启动调用不会自动发起检查，窗口用例直接调 `check()`，与它走同一入口。
+- 未验证：成品里「立即重启」的真实进程交接；真实 `https` 与公网下载；Android。
