@@ -1178,6 +1178,7 @@ static func run(t) -> void:
  update_document_single_entry(t)
  update_verify_single_entry(t)
  update_http_single_entry(t)
+ update_redirect_single_entry(t)
  update_jump_single_entry(t)
  update_sign_single_entry(t)
  update_signature_write_single_entry(t)
@@ -6651,6 +6652,16 @@ static func update_verify_single_entry(t) -> void:
 static func update_http_single_entry(t) -> void:
  var sites=update_source_sites(update_feature_files(),"HTTPRequest|HTTPClient")
  t.check(sites.size()>0 and update_sites_in_files(sites)==["update/update_check.gd"],"DEP update_http_single_entry: the update surface owns exactly one HTTP transport, update/update_check.gd; the feedback uploader is outside this surface: "+str(sites))
+
+# docs/spec/update-check-dependencies.md「单一路径」: a redirect target is read from the response
+# in exactly one place, so the https-only and hop-limit rules cannot be bypassed by a second
+# reader. The pattern spells the header name quoted (as a "location:" prefix or a lower-cased
+# comparison); the word alone is far too common in core/ to scan for. The scan covers the update
+# surface only: the feedback uploader (ui/feedback_report.gd) follows its own Apps Script redirect,
+# a different feature outside this surface (same boundary as update_http_single_entry).
+static func update_redirect_single_entry(t) -> void:
+ var sites=update_source_sites(update_feature_files(),"(?i)([\"']loca"+"tion\\s*:|to_lower\\(\\)[^\\n]*[\"']loca"+"tion[\"'])")
+ t.check(sites==["update/update_check.gd::_redirect_target"],"DEP update_redirect_single_entry: the Location header is read only in update/update_check.gd::_redirect_target; a second reader on the update surface is red: "+str(sites))
 
 static func update_jump_single_entry(t) -> void:
  var sites=update_source_sites(update_scan_files(["res://ui","res://update","res://core"]),"OS\\.shell_open\\s*\\(")

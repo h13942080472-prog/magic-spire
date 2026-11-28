@@ -1243,6 +1243,120 @@
       "find": " engine_mounter_loads_a_real_pack(t)\n suite_leaves_res_build_writable(t)\n",
       "replace": " suite_leaves_res_build_writable(t)\n engine_mounter_loads_a_real_pack(t)\n",
       "suite": "update"
+    },
+    "download_abort_cleans_part_file": {
+      "file": "update/update_check.gd",
+      "find": " if held!=null: held.clear_staging()\n var attempts=download.attempts.duplicate(true)\n attempts.append({\"source\":String(download.source),\"reason\":\"cancelled\"})",
+      "replace": " if held!=null: pass\n var attempts=download.attempts.duplicate(true)\n attempts.append({\"source\":String(download.source),\"reason\":\"cancelled\"})",
+      "suite": "update"
+    },
+    "auto_download_respects_settings_toggle": {
+      "file": "update/update_check.gd",
+      "find": " return setting is bool and setting",
+      "replace": " return true",
+      "suite": "update"
+    },
+    "mirror_redirect_requires_https": {
+      "file": "update/update_check.gd",
+      "find": " if not location.begins_with(URL_PREFIX): return {\"reason\":\"redirect_insecure\"}",
+      "replace": " if false: return {\"reason\":\"redirect_insecure\"}",
+      "suite": "update"
+    },
+    "mirror_redirect_needs_location": {
+      "file": "update/update_check.gd",
+      "find": " if location.is_empty(): return {\"reason\":\"redirect_missing\"}",
+      "replace": " if location.is_empty(): return {\"url\":\"https://missing.invalid/\"}",
+      "suite": "update"
+    },
+    "mirror_redirect_hop_limit": {
+      "file": "update/update_check.gd",
+      "find": "const MAX_REDIRECTS=3",
+      "replace": "const MAX_REDIRECTS=4",
+      "suite": "update"
+    },
+    "download_main_redirect_fails_over": {
+      "file": "update/update_check.gd",
+      "find": " if String(download.source)!=\"mirror\":",
+      "replace": " if false:",
+      "suite": "update"
+    },
+    "download_hash_mismatch_falls_back_once": {
+      "file": "update/update_check.gd",
+      "find": " if String(download.source)==\"url\" and reason!=\"storage\":",
+      "replace": " if false and reason!=\"storage\":",
+      "suite": "update"
+    },
+    "download_size_limit_aborts": {
+      "file": "update/update_check.gd",
+      "find": " var limit=int(download.patch.get(\"bytes\",0))",
+      "replace": " var limit=int(download.patch.get(\"bytes\",0))+1",
+      "suite": "update"
+    },
+    "download_failure_reason_domain": {
+      "file": "update/update_check.gd",
+      "find": " elif result==HTTPRequest.RESULT_DOWNLOAD_FILE_CANT_OPEN or result==HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR: _source_failed(\"storage\")",
+      "replace": " elif result==HTTPRequest.RESULT_DOWNLOAD_FILE_CANT_OPEN: _source_failed(\"storage\")",
+      "suite": "update"
+    },
+    "download_failure_keeps_installed_state": {
+      "file": "update/update_check.gd",
+      "find": " var held=_store()\n if held!=null: held.clear_staging()\n var attempts=download.attempts.duplicate(true)\n attempts.append({\"source\":String(download.source),\"reason\":reason})",
+      "replace": " var attempts=download.attempts.duplicate(true)\n attempts.append({\"source\":String(download.source),\"reason\":reason})",
+      "suite": "update"
+    },
+    "auto_download_suppressed_after_failure": {
+      "file": "update/update_check.gd",
+      "find": " _auto_suppressed=true\n _set_download({\"state\":\"failed\",\"reason\":reason,\"attempts\":attempts})",
+      "replace": " _set_download({\"state\":\"failed\",\"reason\":reason,\"attempts\":attempts})",
+      "suite": "update"
+    },
+    "download_streams_verifies_and_stages": {
+      "file": "update/update_store.gd",
+      "find": " state.pending={\"to\":to,\"bytes\":bytes,\"sha256\":sha256}",
+      "replace": " state.pending={}",
+      "suite": "update"
+    },
+    "download_commit_records_baseline": {
+      "file": "update/update_store.gd",
+      "find": " state.from=baseline_version()\n state.pending={\"to\":to,\"bytes\":bytes,\"sha256\":sha256}",
+      "replace": " state.pending={\"to\":to,\"bytes\":bytes,\"sha256\":sha256}",
+      "suite": "update"
+    },
+    "download_commit_keeps_active_pack": {
+      "file": "update/update_store.gd",
+      "find": " var previous=String(state.pending.get(\"to\",\"\"))",
+      "replace": " var previous=String(state.pending.get(\"to\",\"\"))\n state.active={}",
+      "suite": "update"
+    },
+    "download_reuses_staged_pending": {
+      "file": "update/update_check.gd",
+      "find": " if _staged(held,patch):",
+      "replace": " if false and _staged(held,patch):",
+      "suite": "update"
+    },
+    "download_ignores_reentry": {
+      "file": "update/update_check.gd",
+      "find": " if String(download.state)==\"downloading\": return\n var to=String(patch.get(\"to\",\"\"))",
+      "replace": " var to=String(patch.get(\"to\",\"\"))",
+      "suite": "update"
+    },
+    "download_stall_fails_over": {
+      "file": "update/update_check.gd",
+      "find": " if _stalled>=STALL_SECONDS:",
+      "replace": " if _stalled<STALL_SECONDS:",
+      "suite": "update"
+    },
+    "notice_phase_domain": {
+      "file": "update/update_check.gd",
+      "find": " if state==\"downloading\" or state==\"ready\": return state",
+      "replace": " if state==\"downloading\": return state",
+      "suite": "update"
+    },
+    "update_redirect_single_entry": {
+      "file": "update/update_check.gd",
+      "find": " _fail(\"network\" if result!=HTTPRequest.RESULT_SUCCESS else \"http\")",
+      "replace": " var _seen=\"location:\" in String(_headers).to_lower()\n _fail(\"network\" if result!=HTTPRequest.RESULT_SUCCESS else \"http\")",
+      "suite": "architecture"
     }
   }
 }
