@@ -1614,7 +1614,7 @@ static func download_streams_verifies_and_stages(t) -> void:
  var store=world.store
  var patch=world.patch
  t.check(world.requests.size()==1 and String(world.requests[0].url)==DL_URL and int(world.requests[0].limit)==int(patch.bytes),"UPDATE download_streams_verifies_and_stages: exactly one request, to the main link, limited to the declared size: "+str(world.requests))
- t.check(String(world.requests[0].file)==store.staging_path(PATCH_A) and String(world.requests[0].file).ends_with(".pck.part"),"UPDATE download_streams_verifies_and_stages: the request streams into the store's part file: "+str(world.requests[0].file))
+ t.check(world.requests.size()==1 and String(world.requests[0].file)==store.staging_path(PATCH_A) and String(world.requests[0].file).ends_with(".pck.part"),"UPDATE download_streams_verifies_and_stages: the request streams into the store's part file: "+str(world.requests[0].file))
  t.check(Manifest.verify_patch_file(store.patch_path(PATCH_A),int(patch.bytes),String(patch.sha256)),"UPDATE download_streams_verifies_and_stages: the pack under patches/ passes verify_patch_file")
  t.check(dl_parts(world).is_empty(),"UPDATE download_streams_verifies_and_stages: no part file is left: "+str(dl_parts(world)))
  var state=store.load_state()
@@ -1723,7 +1723,7 @@ static func download_hash_mismatch_falls_back_once(t) -> void:
  world.steps=[dl_bad_hash(world),dl_good(world)]
  world.check.download_patch(world.patch)
  t.check(dl_urls(world)==[DL_URL,DL_MIRROR],"UPDATE download_hash_mismatch_falls_back_once: main link first, then the mirror exactly once: "+str(dl_urls(world)))
- t.check(world.requests[1].before.is_empty(),"UPDATE download_hash_mismatch_falls_back_once: the damaged part was deleted before the mirror request: "+str(world.requests[1].before))
+ t.check(world.requests.size()==2 and world.requests[1].before.is_empty(),"UPDATE download_hash_mismatch_falls_back_once: the damaged part was deleted before the mirror request: "+str(world.requests.size()))
  t.check(String(world.check.download.state)=="ready" and world.check.download.attempts==[{"source":"url","reason":"hash"}] and String(world.check.download.source)=="mirror","UPDATE download_hash_mismatch_falls_back_once: the mirror pack is accepted and the main failure is recorded: "+str(world.check.download))
  download_free(world)
  var both=download_world("dl-hash-both")
@@ -1742,7 +1742,7 @@ static func download_size_limit_aborts(t) -> void:
  world.check.download_patch(world.patch)
  var limits=world.requests.map(func(row: Dictionary) -> int: return int(row.limit))
  t.check(limits==[int(world.patch.bytes),int(world.patch.bytes)],"UPDATE download_size_limit_aborts: both sources are limited to patch.bytes: "+str(limits))
- t.check(dl_reasons(world)==["size"] and world.requests[1].before.is_empty() and dl_urls(world)[1]==DL_MIRROR,"UPDATE download_size_limit_aborts: an over-limit abort is size, the part is deleted and the mirror is asked: "+str(world.check.download))
+ t.check(dl_reasons(world)==["size"] and world.requests.size()==2 and world.requests[1].before.is_empty() and dl_urls(world)[1]==DL_MIRROR,"UPDATE download_size_limit_aborts: an over-limit abort is size, the part is deleted and the mirror is asked: "+str(world.check.download))
  t.check(String(world.check.download.state)=="ready","UPDATE download_size_limit_aborts: exactly the declared size is accepted")
  download_free(world)
  var short=download_world("dl-size-short")
