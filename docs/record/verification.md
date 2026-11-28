@@ -5362,13 +5362,13 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
 ## 2026-11-29 补丁下载后端（`update/update_check.gd`、`update/update_store.gd`、`tests/update_cases.gd`）
 
 域：补丁下载的下载入口、结果判定、换源与重定向、取消与卡住检测、`commit_patch` 落盘；规则分类 `update` 与 `architecture`；界面部分不在本条内。
-基线 HEAD `232e9ac`，本条验证的 HEAD `81e649d`。沙盒 `%APPDATA%` 为 `C:\1\magic-spire\tmp\io-patch-mount\p3b\appdata`，真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
+基线 HEAD `232e9ac`，本条验证的 HEAD `81e649d`。沙盒 `%APPDATA%` 是工作区外的独立目录，真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
 
 - 引擎事实探针（回环明文 HTTP，只绑 `127.0.0.1`，Godot 4.7.2，`HTTPRequest` 直接调用，`max_redirects=0`）：
   - 3xx：`result=12`（`RESULT_REDIRECT_LIMIT_REACHED`）、`status=302`，响应头含 `Location: …`；带与不带 `download_file` 一致，不创建文件。成立。
   - `download_file` 模式下 `body_size_limit=1000` 对 100000 字节的响应：`result=7`（`RESULT_BODY_SIZE_LIMIT_EXCEEDED`），目标文件不存在；上限等于包长时 `result=0`、文件 100000 字节。成立。
   - 取消：已收 65536 字节时 `cancel_request` 之后 `.part` 不再存在（立即与等一帧后各一次）；之后 `DirAccess.remove_absolute` 返回 `ERR_FAILED`，因为没有可删的文件。结论：Windows 上取消不会留下 `.part`，`clear_staging` 对它是空操作，仍保留以覆盖替身与其它来源的残留。
-- 规则门禁（`tools/check.ps1 -Suite update,architecture,runner -KeepGoing`，HEAD `81e649d`，运行 `20261128T142206282-63004`）：`update` PASS；`architecture`、`runner` FAIL，共 39 条 `ERROR:`，与基线 `232e9ac` 同命令的运行 `20261128T133910390-68228`（工作树 `C:\1\tmp\magic-spire\p3b-parent`）逐行相同（排序后 `diff` 为空），均为本片之外的既有红：`item_install`／`item_retrieve` 未登记、`index_declared_domains_exist` 三条等。`summary.json` 的 `before==after`，文档阶段 `passed`。
+- 规则门禁（`tools/check.ps1 -Suite update,architecture,runner -KeepGoing`，HEAD `81e649d`，运行 `20261128T142206282-63004`）：`update` PASS；`architecture`、`runner` FAIL，共 39 条 `ERROR:`，与基线 `232e9ac` 同命令的运行 `20261128T133910390-68228`（基线的独立工作树）逐行相同（排序后 `diff` 为空），均为本片之外的既有红：`item_install`／`item_retrieve` 未登记、`index_declared_domains_exist` 三条等。`summary.json` 的 `before==after`，文档阶段 `passed`。
 - 窗口门禁（`tools/check.ps1 -UIOnly -UISuite update,home,interface -KeepGoing`，运行 `20261128T142724206-64784`）：`home` PASS、`update` PASS、`interface` FAIL（`UI FAIL: 810 assertions`）；基线同命令运行 `20261128T134408257-62428` 同为 810 条，`ERROR:` 三行相同。
 - 其它门禁：`tools/check-index.ps1` 零漂移（退出 0）；`tools/check-docs.ps1` `DOCS PASS: 53 rule-class document(s), 4124 reference(s) checked`；`build_state_readers.gd --verify` 退出 0。
 - 突变（`tools/check-mutation.ps1 -Check <名>`）十九条逐条变红并逐字节还原，还原后哈希前缀：`update/update_check.gd` `52733B187B80`、`update/update_store.gd` `84CD8FF01284`：
