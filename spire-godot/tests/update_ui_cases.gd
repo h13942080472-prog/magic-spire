@@ -28,13 +28,26 @@ static func run(t) -> void:
  await mounted_version_reaches_title_and_report(t)
  await unmounted_patch_reports_baseline(t)
  await start_marks_boot_succeeded(t)
+ await patch_offer_auto_downloads_on_start(t)
+ await download_progress_updates_in_place(t)
+ await patch_offer_waits_when_auto_off(t)
+ await install_now_starts_download(t)
+ await cancel_offers_retry_and_web(t)
+ await ready_offers_restart_and_later(t)
+ await restart_launches_then_quits(t)
+ await later_hides_notice_for_session(t)
+ await both_sources_failed_shows_reason(t)
+ await retry_restarts_from_main(t)
+ await web_download_opens_full_page(t)
+ await full_notice_single_button_when_same_link(t)
+ await auto_download_toggle_persists(t)
 
 # ---- fixtures -------------------------------------------------------------------------
 
 # One harness shape for every case: request log, launch recorder, the stand-in answer and the
 # key table that verifies it. "response" is either a served manifest or {"failure": result}.
 static func harness(served: Dictionary, prefs: String="") -> Dictionary:
- var options={"calls":[],"opened":[],"response":served,"keys":served.get("keys",{})}
+ var options={"calls":[],"opened":[],"downloads":[],"dl_steps":[],"meter":0,"response":served,"keys":served.get("keys",{})}
  if not prefs.is_empty(): options["prefs"]=prefs
  return options
 
@@ -52,9 +65,9 @@ static func size_text() -> String:
 static func newer_version() -> String:
  return RunningStore.effective_version()+".1"
 
-static func signed(version: String, other_signature: bool=false) -> Dictionary:
+static func signed(version: String, other_signature: bool=false, overrides: Dictionary={}) -> Dictionary:
  var pair=Cases.keypair()
- var body=Cases.bytes_of(Cases.document(version))
+ var body=Cases.bytes_of(Cases.document(version,overrides))
  var payload="another manifest".to_utf8_buffer() if other_signature else body
  return {"manifest":body,"signature":Cases.signature_of(payload,pair),"keys":{"k1":Cases.verifier_pem(pair)}}
 
@@ -70,6 +83,17 @@ static func stand_in(ui, options: Dictionary) -> Callable:
    ui.update_check.deliver(HTTPRequest.RESULT_SUCCESS,int(response.get("status",200)),PackedStringArray(),response.get("signature",PackedByteArray()))
   else:
    ui.update_check.deliver(HTTPRequest.RESULT_SUCCESS,int(response.get("status",200)),PackedStringArray(),response.get("manifest",PackedByteArray()))
+  return OK
+
+# The download stand-in (update_check.gd::download_transport): records each request, plays the next
+# scripted step and holds the request in flight when no step is left, so a case can look at the
+# downloading phase. A step writes its bytes to the requested file before answering.
+static func download_stand_in(ui, options: Dictionary) -> Callable:
+ return func(url: String, file: String, limit: int) -> int:
+  options.downloads.append({"url":url,"file":file,"limit":limit})
+  var step=options.dl_steps.pop_front() if not options.dl_steps.is_empty() else {"hold":true}
+  if step.has("write"): Cases.write_bytes(file,step.write)
+  if not bool(step.get("hold",false)): ui.update_check.deliver_download(int(step.get("result",HTTPRequest.RESULT_SUCCESS)),int(step.get("status",200)),step.get("headers",PackedStringArray()))
   return OK
 
 static func boot(t, options: Dictionary) -> Control:
@@ -88,6 +112,11 @@ static func boot(t, options: Dictionary) -> Control:
  ui.open_url=func(url): options.opened.append(url)
  ui.update_check.keys=options.get("keys",{})
  ui.update_check.transport=stand_in(ui,options)
+ ui.update_check.download_transport=download_stand_in(ui,options)
+ ui.update_check.download_meter=func() -> int: return int(options.get("meter",0))
+ # A patch case gives the check its own store under res://build/, so the identity matches the
+ # patch entry and the pack lands there; every other case keeps the scripted run's empty store.
+ if options.has("patch_store"): ui.update_check.store=options.patch_store
  # A case that asserts the startup proof injects its own store; every other case keeps the
  # default, which a scripted run never writes (ui/main.gd only builds it in a player session).
  if options.has("store"): ui.update_store=options.store
@@ -175,10 +204,18 @@ static func toggle_off_skips_startup(t) -> void:
  var config=ConfigFile.new()
  t.check(config.load(prefs)==OK and config.get_value("update","check_on_start",true)==false,"UPDATE toggle_off_skips_startup: the choice is saved in the existing settings file")
  options.calls=[]
+ # The next launch serves a manifest with a patch for this baseline and keeps the automatic
+ # download on: the disabled startup check must still send and download nothing.
+ var patched=patch_options("toggle-off")
+ options["response"]=patched.response
+ options["keys"]=patched.keys
+ options["patch_store"]=patched.patch_store
  var again=await boot(t,options)
  again.display_settings.initialize(again.get_window(),true)
- t.check(not again.display_settings.update_check_enabled,"UPDATE toggle_off_skips_startup: the saved choice is loaded on the next launch")
- t.check(options.calls.is_empty() and again.find_child("HomeUpdateNotice",true,false)==null,"UPDATE toggle_off_skips_startup: a disabled startup check sends nothing: "+str(options.calls))
+ again._start_update_check()
+ await t.frames()
+ t.check(not again.display_settings.update_check_enabled and again.display_settings.update_auto_download,"UPDATE toggle_off_skips_startup: the saved choice is loaded on the next launch, automatic download still on")
+ t.check(options.calls.is_empty() and options.downloads.is_empty() and again.find_child("HomeUpdateNotice",true,false)==null,"UPDATE toggle_off_skips_startup: a disabled startup check sends nothing and downloads nothing: "+str(options.calls)+" "+str(options.downloads))
  await open_options(t,again)
  # A fresh manifest needs its own key: the stand-in answers from the same signed document and
  # an old table would reject the new signature.
@@ -356,3 +393,273 @@ static func start_marks_boot_succeeded(t) -> void:
  await boot(t,idle_options)
  var idle_state=idle_store.load_state()
  t.check(String(idle_state.get("pending",{}).get("to",""))==Cases.PATCH_B and idle_state.active.is_empty(),"UPDATE start_marks_boot_succeeded: a pending patch that was not mounted this process is not promoted: "+str(idle_state))
+
+# ---- 主页补丁提示（docs/spec/update-check.md「主页补丁提示」）------------------------------
+# The check node gets an injected store under res://build/ (its identity matches the patch entry),
+# the manifest carries one patch for that baseline, and every download request goes to the
+# download stand-in installed by boot: it records (url, file, limit), plays one scripted step
+# ({write, result, status, hold}) and by default holds the request in flight. No byte leaves the
+# machine. Assertions read the phase meta, node names and failure IDs, never localized text.
+
+static func patch_options(label: String, overrides: Dictionary={}) -> Dictionary:
+ var store=RunningStore.new(Cases.boot_root("ui-dl-"+label))
+ var to=newer_version()
+ var content=Cases.boot_content(to,Cases.DL_SIZE)
+ var patch={"from":RunningStore.baseline_version(),"to":to,"url":Cases.DL_URL,"mirror":Cases.DL_MIRROR,"bytes":content.size(),"sha256":Cases.sha_hex(content)}
+ var settings=overrides.duplicate()
+ if not settings.has("patches"): settings["patches"]=[patch]
+ var options=harness(signed(to,false,settings),String(overrides.get("prefs","")))
+ options["patch_store"]=store
+ options["patch"]=patch
+ options["content"]=content
+ return options
+
+static func patch_phase(ui) -> String:
+ var notice=ui.find_child("HomeUpdateNotice",true,false)
+ return String(notice.get_meta("update_phase","")) if notice!=null else ""
+
+static func download_urls(options: Dictionary) -> Array:
+ return options.downloads.map(func(row: Dictionary) -> String: return String(row.url))
+
+static func has_nodes(ui, names: Array) -> bool:
+ for name in names:
+  var node=ui.find_child(name,true,false)
+  if node==null or not node.is_visible_in_tree(): return false
+ return true
+
+static func good_step(options: Dictionary) -> Dictionary:
+ return {"write":options.content}
+
+static func bad_hash_step(options: Dictionary) -> Dictionary:
+ var bytes=PackedByteArray(options.content)
+ bytes[bytes.size()-1]=bytes[bytes.size()-1]^0xff
+ return {"write":bytes}
+
+# A settings file that only turns the automatic download off; boot loads it through the production
+# initialize, exactly as a later launch would.
+static func auto_off_prefs() -> String:
+ var prefs=Cases.prefs_path()
+ var config=ConfigFile.new()
+ config.set_value("update","auto_download",false)
+ config.save(prefs)
+ return prefs
+
+static func boot_patch(t, options: Dictionary) -> Control:
+ var ui=await boot(t,options)
+ if options.has("prefs"): ui.display_settings.initialize(ui.get_window(),true)
+ ui.update_check.check()
+ await t.frames()
+ return ui
+
+# Wiring proof: the production main.tscn with its own display settings left at the factory default
+# (update_auto_download is never injected), a startup check that answers a patch offer, and the
+# download that follows comes from update_check.gd::_finish reading the real host's settings.
+static func patch_offer_auto_downloads_on_start(t) -> void:
+ var options=patch_options("auto")
+ var ui=await boot(t,options)
+ t.check(ui.display_settings.update_auto_download,"UPDATE patch_offer_auto_downloads_on_start: a fresh settings object downloads automatically")
+ ui.update_check.check()
+ await t.frames()
+ t.check(options.downloads.size()==1 and String(options.downloads[0].url)==Cases.DL_URL and int(options.downloads[0].limit)==int(options.patch.bytes),"UPDATE patch_offer_auto_downloads_on_start: exactly one download request, to the patch link, limited to the patch size: "+str(options.downloads))
+ t.check(patch_phase(ui)=="downloading" and has_nodes(ui,["HomeUpdateProgress","HomeUpdateCancel"]),"UPDATE patch_offer_auto_downloads_on_start: the notice shows the downloading phase with progress and cancel: "+patch_phase(ui))
+ await Click.press(t,"HomeOptions")
+ await t.frames()
+ t.check(ui.show_options,"UPDATE patch_offer_auto_downloads_on_start: the settings page opens while the download runs")
+ await Click.press(t,"CloseDrawer")
+ await t.frames()
+ var new_game=ui.find_child("HomeNewGame",true,false)
+ t.check(not ui.show_options and new_game!=null and new_game.is_visible_in_tree() and not new_game.disabled,"UPDATE patch_offer_auto_downloads_on_start: back on the home page the start button stays usable")
+ t.check(JSON.stringify(ui.game.state)==String(options.state),"UPDATE patch_offer_auto_downloads_on_start: the download never touches the run state")
+ var full=harness(signed(newer_version()))
+ full["patch_store"]=options.patch_store
+ var plain=await boot_patch(t,full)
+ t.check(full.downloads.is_empty() and patch_phase(plain)=="full","UPDATE patch_offer_auto_downloads_on_start: an offer without a patch downloads nothing and shows the full notice: "+str(full.downloads)+" "+patch_phase(plain))
+
+static func download_progress_updates_in_place(t) -> void:
+ var options=patch_options("progress")
+ var ui=await boot_patch(t,options)
+ var notice=ui.find_child("HomeUpdateNotice",true,false)
+ var bar=ui.find_child("HomeUpdateProgress",true,false)
+ t.check(notice!=null and bar!=null,"UPDATE download_progress_updates_in_place: the downloading notice has a progress bar")
+ if notice==null or bar==null: return
+ var id=notice.get_instance_id()
+ var seen=[]
+ for received in [64,192]:
+  options.meter=received
+  ui.update_check._poll_progress()
+  await t.frames()
+  var current=ui.find_child("HomeUpdateProgress",true,false)
+  seen.append([int(current.value) if current!=null else -1,int(current.max_value) if current!=null else -1])
+ var after=ui.find_child("HomeUpdateNotice",true,false)
+ t.check(seen==[[64,int(options.patch.bytes)],[192,int(options.patch.bytes)]],"UPDATE download_progress_updates_in_place: the bar follows the reported bytes against the patch size: "+str(seen))
+ t.check(after!=null and after.get_instance_id()==id,"UPDATE download_progress_updates_in_place: progress ticks never rebuild the home notice")
+
+static func patch_offer_waits_when_auto_off(t) -> void:
+ var options=patch_options("waits",{"prefs":auto_off_prefs()})
+ var ui=await boot_patch(t,options)
+ t.check(not ui.display_settings.update_auto_download,"UPDATE patch_offer_waits_when_auto_off: the saved switch is loaded off")
+ t.check(options.downloads.is_empty(),"UPDATE patch_offer_waits_when_auto_off: no download request while the switch is off: "+str(options.downloads))
+ t.check(patch_phase(ui)=="available" and has_nodes(ui,["HomeUpdateInstall","HomeUpdateWeb"]),"UPDATE patch_offer_waits_when_auto_off: the notice offers install and web download: "+patch_phase(ui))
+ var notice=ui.find_child("HomeUpdateNotice",true,false)
+ var text=t.visible_text(notice) if notice!=null else ""
+ var patch_size="%.1f" % (float(options.patch.bytes)/1048576.0)
+ t.check(patch_size!=size_text() and text.contains(patch_size) and not text.contains(size_text()) and text.contains(String(options.patch.to)),"UPDATE patch_offer_waits_when_auto_off: the notice names the patch target and the patch size, not the full package: "+text)
+ var on=patch_options("waits-on")
+ await boot_patch(t,on)
+ t.check(on.downloads.size()==1,"UPDATE patch_offer_waits_when_auto_off: with the switch on the same offer downloads once: "+str(on.downloads))
+
+static func install_now_starts_download(t) -> void:
+ var options=patch_options("install",{"prefs":auto_off_prefs()})
+ var ui=await boot_patch(t,options)
+ await Click.press(t,"HomeUpdateInstall")
+ await t.frames()
+ t.check(download_urls(options)==[Cases.DL_URL],"UPDATE install_now_starts_download: pressing install sends one request to the patch link: "+str(download_urls(options)))
+ t.check(patch_phase(ui)=="downloading","UPDATE install_now_starts_download: the notice turns to downloading: "+patch_phase(ui))
+
+static func cancel_offers_retry_and_web(t) -> void:
+ var options=patch_options("cancel")
+ var ui=await boot_patch(t,options)
+ await Click.press(t,"HomeUpdateCancel")
+ await t.frames()
+ var reason=ui.find_child("HomeUpdateReason",true,false)
+ t.check(patch_phase(ui)=="failed" and reason!=null and String(reason.get_meta("update_reason",""))=="cancelled","UPDATE cancel_offers_retry_and_web: cancelling shows the failed phase with reason cancelled: "+patch_phase(ui))
+ t.check(has_nodes(ui,["HomeUpdateRetry","HomeUpdateWeb"]) and ui.find_child("HomeUpdateCancel",true,false)==null,"UPDATE cancel_offers_retry_and_web: the cancelled notice offers retry and web download")
+ t.check(options.downloads.size()==1,"UPDATE cancel_offers_retry_and_web: cancelling does not fall back to the mirror: "+str(download_urls(options)))
+
+static func ready_offers_restart_and_later(t) -> void:
+ var options=patch_options("ready")
+ options.dl_steps=[good_step(options)]
+ var ui=await boot_patch(t,options)
+ t.check(String(ui.update_check.download.state)=="ready","UPDATE ready_offers_restart_and_later: a verified download is ready: "+str(ui.update_check.download))
+ t.check(patch_phase(ui)=="ready" and has_nodes(ui,["HomeUpdateRestart","HomeUpdateLater"]) and ui.find_child("HomeUpdateCancel",true,false)==null,"UPDATE ready_offers_restart_and_later: the ready notice offers restart and later, no cancel: "+patch_phase(ui))
+
+static func ready_ui(t, label: String) -> Dictionary:
+ var options=patch_options(label)
+ options.dl_steps=[good_step(options)]
+ options["launched"]=[]
+ options["quits"]=[]
+ var ui=await boot(t,options)
+ ui.process_launcher=func(path: String, args: PackedStringArray) -> int:
+  options.launched.append([path,args])
+  return int(options.get("pid",4242))
+ ui.quit_request=func() -> void: options.quits.append(options.launched.size())
+ ui.update_check.check()
+ await t.frames()
+ return {"ui":ui,"options":options}
+
+static func restart_launches_then_quits(t) -> void:
+ var made=await ready_ui(t,"restart")
+ var ui=made.ui
+ var options=made.options
+ await Click.press(t,"HomeUpdateRestart")
+ await t.frames()
+ t.check(options.launched.size()==1 and String(options.launched[0][0])==OS.get_executable_path() and options.launched[0][1]==OS.get_cmdline_args(),"UPDATE restart_launches_then_quits: one new process with this executable and its arguments: "+str(options.launched))
+ t.check(options.quits==[1],"UPDATE restart_launches_then_quits: the current process quits once, after the launch: "+str(options.quits))
+ var refused=await ready_ui(t,"restart-refused")
+ refused.options["pid"]=-1
+ await Click.press(t,"HomeUpdateRestart")
+ await t.frames()
+ t.check(refused.options.launched.size()==1 and refused.options.quits.is_empty(),"UPDATE restart_launches_then_quits: a launcher without a process never quits: "+str(refused.options.quits))
+ t.check(patch_phase(refused.ui)=="ready" and has_nodes(refused.ui,["HomeUpdateRestartFailed","HomeUpdateRestart"]),"UPDATE restart_launches_then_quits: the failed restart keeps the ready notice and says so: "+patch_phase(refused.ui))
+ var early=patch_options("restart-early")
+ early["launched"]=[]
+ var idle=await boot_patch(t,early)
+ idle.process_launcher=func(path: String, args: PackedStringArray) -> int:
+  early.launched.append([path,args])
+  return 4242
+ idle.quit_request=func() -> void: pass
+ idle._restart_for_update()
+ t.check(early.launched.is_empty(),"UPDATE restart_launches_then_quits: outside the ready phase the restart entry starts nothing: "+str(early.launched))
+
+static func later_hides_notice_for_session(t) -> void:
+ var made=await ready_ui(t,"later")
+ var ui=made.ui
+ var options=made.options
+ var pending=options.patch_store.load_state().pending
+ ui.render(ui.view)
+ await t.frames()
+ t.check(patch_phase(ui)=="ready","UPDATE later_hides_notice_for_session: before later the home page keeps showing ready: "+patch_phase(ui))
+ await Click.press(t,"HomeUpdateLater")
+ await t.frames()
+ t.check(ui.find_child("HomeUpdateNotice",true,false)==null,"UPDATE later_hides_notice_for_session: later hides the notice")
+ await open_options(t,ui)
+ await Click.press(t,"CloseDrawer")
+ await t.frames()
+ ui.render(ui.view)
+ await t.frames()
+ t.check(ui.find_child("HomeUpdateNotice",true,false)==null,"UPDATE later_hides_notice_for_session: the notice stays hidden after visiting the settings page")
+ t.check(options.launched.is_empty() and options.patch_store.load_state().pending==pending and not pending.is_empty(),"UPDATE later_hides_notice_for_session: later neither restarts nor changes the pending patch: "+str(pending))
+
+static func both_sources_failed_shows_reason(t) -> void:
+ var options=patch_options("failed")
+ options.dl_steps=[bad_hash_step(options),bad_hash_step(options)]
+ var ui=await boot_patch(t,options)
+ var reason=ui.find_child("HomeUpdateReason",true,false)
+ t.check(download_urls(options)==[Cases.DL_URL,Cases.DL_MIRROR],"UPDATE both_sources_failed_shows_reason: the main link then the mirror were tried: "+str(download_urls(options)))
+ t.check(patch_phase(ui)=="failed" and reason!=null and String(reason.get_meta("update_reason",""))==String(ui.update_check.download.reason) and String(ui.update_check.download.reason)=="hash","UPDATE both_sources_failed_shows_reason: the failed notice carries the download's own reason: "+str(ui.update_check.download.reason))
+ t.check(has_nodes(ui,["HomeUpdateRetry","HomeUpdateWeb"]),"UPDATE both_sources_failed_shows_reason: the failed notice offers retry and web download")
+
+static func retry_restarts_from_main(t) -> void:
+ var options=patch_options("retry")
+ options.dl_steps=[bad_hash_step(options),bad_hash_step(options)]
+ var ui=await boot_patch(t,options)
+ await Click.press(t,"HomeUpdateRetry")
+ await t.frames()
+ t.check(download_urls(options).size()==3 and String(download_urls(options)[2])==Cases.DL_URL,"UPDATE retry_restarts_from_main: retry starts again from the main link: "+str(download_urls(options)))
+ t.check(patch_phase(ui)=="downloading","UPDATE retry_restarts_from_main: the notice turns to downloading: "+patch_phase(ui))
+ ui.update_check.deliver_download(HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray())
+ await t.frames()
+ var urls=download_urls(options)
+ var attempts=ui.update_check.download.attempts
+ t.check(urls.size()==4 and String(urls[3])==Cases.DL_MIRROR and attempts.size()==1 and String(attempts[0].source)=="url","UPDATE retry_restarts_from_main: a failed retry still falls back to the mirror once, counting from the main link: "+str(urls)+" "+str(attempts))
+
+static func web_download_opens_full_page(t) -> void:
+ var options=patch_options("web",{"prefs":auto_off_prefs()})
+ var ui=await boot_patch(t,options)
+ await Click.press(t,"HomeUpdateWeb")
+ t.check(options.opened==[Cases.URL] and options.downloads.is_empty(),"UPDATE web_download_opens_full_page: web download in the available phase opens the full package page only: "+str(options.opened))
+ await Click.press(t,"HomeUpdateInstall")
+ await t.frames()
+ await Click.press(t,"HomeUpdateCancel")
+ await t.frames()
+ var requests=options.downloads.size()
+ await Click.press(t,"HomeUpdateWeb")
+ t.check(patch_phase(ui)=="failed" and options.opened==[Cases.URL,Cases.URL] and options.downloads.size()==requests,"UPDATE web_download_opens_full_page: web download in the failed phase opens the same page and starts no download: "+str(options.opened))
+ ui._open_update_url("http://update.magicspire.xyz/plain")
+ t.check(options.opened.size()==2,"UPDATE web_download_opens_full_page: a non-https address never launches: "+str(options.opened))
+
+static func full_notice_single_button_when_same_link(t) -> void:
+ var options=harness(signed(newer_version(),false,{"full":{"mirror":Cases.URL}}))
+ var ui=await boot_patch(t,options)
+ t.check(patch_phase(ui)=="full" and has_nodes(ui,["HomeUpdateDownload"]) and ui.find_child("HomeUpdateMirror",true,false)==null,"UPDATE full_notice_single_button_when_same_link: one download button when both links are the same: "+patch_phase(ui))
+ await Click.press(t,"HomeUpdateDownload")
+ t.check(options.opened==[Cases.URL],"UPDATE full_notice_single_button_when_same_link: the single button opens the full package link: "+str(options.opened))
+
+static func auto_download_toggle_persists(t) -> void:
+ var prefs=Cases.prefs_path()
+ var options=patch_options("toggle",{"prefs":prefs})
+ var ui=await boot(t,options)
+ ui.display_settings.persistence_enabled=true
+ t.check(ui.display_settings.update_auto_download and ui.display_settings.update_check_enabled,"UPDATE auto_download_toggle_persists: both switches are on by default")
+ await open_options(t,ui)
+ var toggle=ui.find_child("UpdateAutoDownload",true,false)
+ t.check(toggle!=null and toggle.is_visible_in_tree() and toggle.button_pressed,"UPDATE auto_download_toggle_persists: the display tab shows the automatic download switch on")
+ await Click.press(t,"UpdateAutoDownload")
+ await t.frames()
+ t.check(not ui.display_settings.update_auto_download and ui.display_settings.update_check_enabled,"UPDATE auto_download_toggle_persists: the switch turns only the automatic download off")
+ var config=ConfigFile.new()
+ t.check(config.load(prefs)==OK and config.get_value("update","auto_download",true)==false and config.get_value("update","check_on_start",false)==true and config.has_section("display"),"UPDATE auto_download_toggle_persists: the choice is saved next to the startup switch in the existing settings file")
+ await Click.press(t,"UpdateCheckEnabled")
+ await t.frames()
+ t.check(not ui.display_settings.update_check_enabled and not ui.display_settings.update_auto_download,"UPDATE auto_download_toggle_persists: the startup switch leaves the automatic download setting alone")
+ await Click.press(t,"UpdateCheckEnabled")
+ await t.frames()
+ var again=await boot(t,options)
+ again.display_settings.initialize(again.get_window(),true)
+ t.check(not again.display_settings.update_auto_download and again.display_settings.update_check_enabled,"UPDATE auto_download_toggle_persists: the saved choice is loaded on the next launch")
+ again.update_check.check()
+ await t.frames()
+ t.check(options.downloads.is_empty() and patch_phase(again)=="available","UPDATE auto_download_toggle_persists: with the switch off a patch offer waits: "+str(options.downloads))
+ await Click.press(t,"HomeUpdateInstall")
+ await t.frames()
+ t.check(download_urls(options)==[Cases.DL_URL],"UPDATE auto_download_toggle_persists: the manual install still downloads with the switch off: "+str(download_urls(options)))

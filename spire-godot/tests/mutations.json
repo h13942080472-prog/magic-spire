@@ -1357,6 +1357,103 @@
       "find": " _fail(\"network\" if result!=HTTPRequest.RESULT_SUCCESS else \"http\")",
       "replace": " var _seen=\"location:\" in \"\".join(_headers).to_lower()\n _fail(\"network\" if result!=HTTPRequest.RESULT_SUCCESS else \"http\")",
       "suite": "architecture"
+    },
+    "patch_offer_auto_downloads_on_start": {
+      "file": "ui/main.gd",
+      "find": "   _update_notice_button(row,\"HomeUpdateCancel\",",
+      "replace": "   if false: _update_notice_button(row,\"HomeUpdateCancel\",",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "download_progress_updates_in_place": {
+      "file": "ui/main.gd",
+      "find": " update_progress_bar.value=received",
+      "replace": " update_progress_bar.value=received;render(view)",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "patch_offer_waits_when_auto_off": {
+      "file": "ui/main.gd",
+      "find": "\"size\":\"%.1f\" % (float(patch.get(\"bytes\",0))/1048576.0)",
+      "replace": "\"size\":\"%.1f\" % (float(offer.get(\"bytes\",0))/1048576.0)",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "install_now_starts_download": {
+      "file": "ui/main.gd",
+      "find": "\"HomeUpdateInstall\",_text(\"ui.update.patch.install\",\"立即更新\"),func():update_check.download_patch(patch)",
+      "replace": "\"HomeUpdateInstall\",_text(\"ui.update.patch.install\",\"立即更新\"),func():pass",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "cancel_offers_retry_and_web": {
+      "file": "ui/main.gd",
+      "find": "   _update_notice_button(row,\"HomeUpdateRetry\",",
+      "replace": "   if false: _update_notice_button(row,\"HomeUpdateRetry\",",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "ready_offers_restart_and_later": {
+      "file": "ui/main.gd",
+      "find": "   _update_notice_button(row,\"HomeUpdateLater\",",
+      "replace": "   if false: _update_notice_button(row,\"HomeUpdateLater\",",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "restart_launches_then_quits": {
+      "file": "ui/main.gd",
+      "find": " if pid>0:\n  if quit_request.is_valid(): quit_request.call()",
+      "replace": " if true:\n  if quit_request.is_valid(): quit_request.call()",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "later_hides_notice_for_session": {
+      "file": "ui/main.gd",
+      "find": "func():update_notice_dismissed=true;render(view)",
+      "replace": "func():render(view)",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "both_sources_failed_shows_reason": {
+      "file": "ui/main.gd",
+      "find": "title.set_meta(\"update_reason\",reason)",
+      "replace": "title.set_meta(\"update_reason\",\"network\")",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "retry_restarts_from_main": {
+      "file": "ui/main.gd",
+      "find": "\"HomeUpdateRetry\",_text(\"ui.update.patch.retry\",\"重试\"),func():update_check.download_patch(patch)",
+      "replace": "\"HomeUpdateRetry\",_text(\"ui.update.patch.retry\",\"重试\"),func():update_check.download_patch(patch.merged({\"url\":patch.get(\"mirror\",\"\")},true))",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "web_download_opens_full_page": {
+      "file": "ui/main.gd",
+      "find": "func():update_check.download_patch(patch),CYAN)\n   _update_notice_button(row,\"HomeUpdateWeb\",_text(\"ui.update.patch.web\",\"网页下载\"),func():_open_update_url(String(offer.get(\"url\",\"\"))),MUTED)\n  \"downloading\":",
+      "replace": "func():update_check.download_patch(patch),CYAN)\n   _update_notice_button(row,\"HomeUpdateWeb\",_text(\"ui.update.patch.web\",\"网页下载\"),func():_open_update_url(String(offer.get(\"mirror\",\"\"))),MUTED)\n  \"downloading\":",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "full_notice_single_button_when_same_link": {
+      "file": "ui/main.gd",
+      "find": "   if String(offer.get(\"url\",\"\"))!=String(offer.get(\"mirror\",\"\")):",
+      "replace": "   if true:",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "auto_download_toggle_persists": {
+      "file": "ui/display_settings.gd",
+      "find": "config.set_value(\"update\",\"auto_download\",update_auto_download)",
+      "replace": "config.set_value(\"update\",\"auto_download\",true)",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "update_restart_single_entry": {
+      "file": "ui/main.gd",
+      "find": "func _update_notice_button(row: HBoxContainer, node_name: String, text: String, fn: Callable, color: Color) -> void:",
+      "replace": "func _update_notice_button(row: HBoxContainer, node_name: String, text: String, fn: Callable, color: Color) -> void:\n if false: OS.create_process(\"mutation\",PackedStringArray())",
+      "suite": "architecture"
     }
   }
 }

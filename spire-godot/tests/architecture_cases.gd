@@ -1180,6 +1180,7 @@ static func run(t) -> void:
  update_http_single_entry(t)
  update_redirect_single_entry(t)
  update_jump_single_entry(t)
+ update_restart_single_entry(t)
  update_sign_single_entry(t)
  update_signature_write_single_entry(t)
  update_manifest_write_single_entry(t)
@@ -6662,6 +6663,13 @@ static func update_http_single_entry(t) -> void:
 static func update_redirect_single_entry(t) -> void:
  var sites=update_source_sites(update_feature_files(),"(?i)([\"']loca"+"tion\\s*:|to_lower\\(\\)[^\\n]*[\"']loca"+"tion[\"'])")
  t.check(sites==["update/update_check.gd::_redirect_target"],"DEP update_redirect_single_entry: the Location header is read only in update/update_check.gd::_redirect_target; a second reader on the update surface is red: "+str(sites))
+
+# docs/spec/update-check-dependencies.md「单一路径」: the patch restart starts a process in exactly one
+# place, so a second launcher cannot skip the ready-state guard or the quit-after-launch order.
+# The token is spelled in two halves so this file does not match its own pattern.
+static func update_restart_single_entry(t) -> void:
+ var sites=update_source_sites(update_scan_files(["res://ui","res://update","res://core"]),"OS\\.create_"+"process\\s*\\(")
+ t.check(sites==["ui/main.gd::_restart_for_update"],"DEP update_restart_single_entry: a new game process is started only by ui/main.gd::_restart_for_update; a second process start in ui/update/core is red: "+str(sites))
 
 static func update_jump_single_entry(t) -> void:
  var sites=update_source_sites(update_scan_files(["res://ui","res://update","res://core"]),"OS\\.shell_open\\s*\\(")
