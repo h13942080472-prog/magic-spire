@@ -469,7 +469,7 @@
       "context": "主页补丁提示：收起就绪提示的按钮"
     },
     "ui.update.patch.failed": {
-      "text": "更新没有完成：{reason}",
+      "text": "更新没有完成：{cause}",
       "context": "主页补丁提示标题：下载失败或已取消"
     },
     "ui.update.patch.retry": {

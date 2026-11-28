@@ -484,8 +484,8 @@
       "text": "後で"
     },
     "ui.update.patch.failed": {
-      "source": "更新没有完成：{reason}",
-      "text": "更新が完了しませんでした：{reason}"
+      "source": "更新没有完成：{cause}",
+      "text": "更新が完了しませんでした：{cause}"
     },
     "ui.update.patch.retry": {
       "source": "重试",

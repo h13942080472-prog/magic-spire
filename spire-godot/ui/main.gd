@@ -331,7 +331,7 @@ func _home_update_notice() -> void:
    title=_label(_text("ui.update.patch.ready","新版本已就绪，下次启动生效"),18,GOLD)
   "failed":
    var reason=String(progress.get("reason",""))
-   title=_label(_text("ui.update.patch.failed","更新没有完成：{reason}",{"reason":_update_reason_text(reason)}),18,GOLD)
+   title=_label(_text("ui.update.patch.failed","更新没有完成：{cause}",{"cause":_update_reason_text(reason)}),18,GOLD)
    title.name="HomeUpdateReason";title.set_meta("update_reason",reason)
  box.add_child(title)
  var notes=String(offer.get("notes",""))

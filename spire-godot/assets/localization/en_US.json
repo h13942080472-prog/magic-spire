@@ -469,8 +469,8 @@
       "text": "Later"
     },
     "ui.update.patch.failed": {
-      "source": "更新没有完成：{reason}",
-      "text": "Update not completed: {reason}"
+      "source": "更新没有完成：{cause}",
+      "text": "Update not completed: {cause}"
     },
     "ui.update.patch.retry": {
       "source": "重试",
