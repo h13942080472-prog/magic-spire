@@ -5380,7 +5380,7 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
 ## 2026-11-29 主页补丁提示与自动下载设置（`ui/main.gd`、`ui/display_settings.gd`、三语本地化、`tests/update_ui_cases.gd`）
 
 域：主页补丁提示的分阶段渲染、进度原地更新、取消／重试／网页下载、就绪后的立即重启与稍后、整包提示同址单按钮、设置项 `update/auto_download`；窗口分类 `update`、`home`、`interface`、`display`，规则分类 `update`、`architecture`、`localization`、`runner`。下载判定本身见上一条。
-基线 HEAD `4912688`，本条验证的源码即 HEAD `a18ed9a`（门禁在该提交的内容上运行）。沙盒 `%APPDATA%` 为 `C:\1\magic-spire\tmp\io-patch-mount\p3u\appdata`；真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
+基线 HEAD `4912688`，本条验证的源码即 HEAD `a18ed9a`（门禁在该提交的内容上运行）。沙盒 `%APPDATA%` 为工作区外的独立目录；真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
 
 - 规则门禁（`tools/check.ps1 -Suite update,architecture,localization,runner -KeepGoing`，运行 `20261128T145510184-66696`）：`localization`、`update` PASS；`architecture`、`runner` FAIL，共 39 条 `ERROR:`，与基线 `232e9ac` 同分类的运行 `20261128T133910390-68228` 排序后逐行相同，均为本片之外的既有红。`before==after`，文档阶段 `passed`。
   首轮（运行 `20261128T144752509-63136`）多出 2 条 `G4 single_eligibility_implementation`：失败文案的参数字典键 `"reason"` 被判为界面里的第二个原因写入点；占位符改名为 `{cause}` 后消失。
@@ -5394,7 +5394,7 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
 ## 2026-11-29 补丁下载后端加固，中档（`update/update_check.gd` 重定向与结果处理、`update/update_store.gd` 提交写口、`tests/update_cases.gd`）
 
 域：补丁下载后端的六个输入域（`Location` 头形态、相对 `Location`、3xx／4xx／5xx 状态码、大小边界、各阶段取消与迟到结果、`url` 与 `mirror` 同址）；规则分类 `update`，传输替身，不访问公网。档次：中（引擎 headless 规则套件）。
-基线 HEAD `35c3e2e`。沙盒 `%APPDATA%` 为 `C:\1\magic-spire\tmp\io-patch-mount\p3h\appdata`；真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
+基线 HEAD `35c3e2e`。沙盒 `%APPDATA%` 为工作区外的独立目录；真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
 
 - 新增六条具名 check：`redirect_location_header_shapes`、`mirror_redirect_rejects_relative_location`、`download_status_domain`、`download_size_boundaries`、`download_cancel_and_late_results`、`download_same_address_mirror`。先在既有实现上跑（运行 `20261128T162635020-60628`）：6 条红，全部是 check 自身的写法错误（状态码 200 的步骤没有写包体；迟到成功的替身写入重新造出 `.part`），修正后同实现上全绿（运行 `20261128T162851180-21276`，`update` 554 条断言）。没有产品缺陷，`update_check.gd`、`update_store.gd` 未改。
 - 既有覆盖之外的实际行为（现由具名 check 钉住）：多个 `Location` 头只认第一个；`300`、`304` 与其余非 200 状态在主链与镜像都是 `http`，只有 `301`／`302`／`303`／`307`／`308` 走重定向；`patch.url` 与 `patch.mirror` 同址时主链失败后对同一地址恰好再请求一次（与 `docs/spec/update-check.md`「来源失败」一致）。
@@ -5405,3 +5405,15 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
 - 窗口门禁（`tools/check.ps1 -UIOnly -UISuite update,home,interface,display -KeepGoing`，运行 `20261128T164340712-66724`）：`update`、`home` PASS；`display`、`interface` FAIL，32 条 `ERROR:`，与清洁之后同分类的上一轮门禁逐行相同，无新增行。
 - 其它门禁：`tools/check-index.ps1 -Write` 后复检零漂移；`tools/check-docs.ps1` `DOCS PASS: 53 rule-class document(s), 4215 reference(s) checked`。
 - 未验证：真实 `https`、公网桶直链与 GitHub 302 链；成品里的下载线程；Android。取消之后立即重试时旧请求的迟到结果只靠引擎 `cancel_request` 不再回调，传输替身上无法区分。
+
+## 2026-11-29 补丁下载返工批：重定向全仓扫描、自动检查门槛、卡住计时器接线（`update/update_check.gd`、`tests/update_cases.gd`、`tests/update_ui_cases.gd`、`tests/architecture_cases.gd`）
+
+域：`update/update_check.gd` 的 `scripted_override` 测试接缝与 `_send_download` 空目标早退；`Location` 单一入口判据改为全仓扫描（含一处显式放行）；规则分类 `update`、`architecture`，窗口分类 `update`；打包与发布不在本条内。
+基线 HEAD `51679c3`，源码为本批三个提交之后的 HEAD。沙盒 `%APPDATA%` 为工作区外的独立目录；真实 `%APPDATA%\Godotpp_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
+
+- 新增 5 条具名 check：`update_redirect_scan_scope`、`update_redirect_pattern_shapes`（架构）、`download_blank_target_fails_as_storage`（规则）、`startup_gate_follows_player_switch`、`stall_ticker_runs_only_while_downloading`（窗口）；`update_redirect_single_entry` 改扫全仓（不含 `tests/`、`build/`），只放行 `ui/feedback_report.gd::_completed`。依赖表判据总数 128 条（规则 86、窗口 27、架构 15）。
+- 生成物：`tools/check-index.ps1 -Write` 后零漂移（退出 0）；`build_state_readers.gd --verify` 退出 0；`tools/check-docs.ps1` `DOCS PASS: 53 rule-class document(s), 4233 reference(s) checked`。
+- 规则门禁（`tools/check.ps1 -Suite update,architecture,localization,runner -KeepGoing`，运行 `20261128T175315236-36884`）：`localization`、`update` PASS；`architecture`、`runner` FAIL，共 39 条引擎错误；错误行去重后与加固者终轮日志逐行一致（仅两行的非 ASCII 字符编码不同）。
+- 窗口门禁（`tools/check.ps1 -UIOnly -UISuite update,home,interface,display -KeepGoing`，运行 `20261128T175819286-67056`）：`update`、`home` PASS；`display`、`interface` FAIL（`UI FAIL: 2220 assertions`，32 条错误行）；错误行去重后与加固者终轮日志逐行一致。日志无 `resources still in use` 与 `ObjectDB instances were leaked`。
+- 突变（`tools/check-mutation.ps1 -Check <名>`）35 条逐条变红并逐字节还原：本批新登记 5 条，另含 `update/update_check.gd` 既有 28 条、`update_redirect_single_entry`、`run_ends_with_writable_check`、`suite_leaves_res_build_writable`。该工具在同一进程里连续多条调用时，约半数条目被判「Child check must fail without changing source during execution」，而子日志里被点名的 check 已变红；这些条目逐条单独起进程重跑后均判 RED。
+- 未验证：`auto_allowed()` 在没有宿主时的答案未钉（现行实现在 URL 合法时为真）；真实 `https`、成品里的下载线程；Android。
