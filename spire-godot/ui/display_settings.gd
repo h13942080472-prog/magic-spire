@@ -70,6 +70,9 @@ var reduced_card_motion=false
 # docs/spec/update-check.md「开关」: the startup update check defaults on and the
 # player can turn it off. The value lives in this file only — no second settings store.
 var update_check_enabled=true
+# docs/spec/update-check.md「主页补丁提示」: a matched patch downloads on its own unless the
+# player turns this off; independent of the startup check, same section of the same file.
+var update_auto_download=true
 const Localization=preload("res://ui/localization.gd")
 var locale=Localization.DEFAULT_LOCALE
 const RESOLUTIONS=[Vector2i(1280,720),Vector2i(1440,810),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]
@@ -103,6 +106,7 @@ func initialize(target: Window, persist: bool=true) -> void:
  frame_limit=60;vsync_enabled=true
  reduced_card_motion=false
  update_check_enabled=true
+ update_auto_download=true
  _apply_frame_settings()
  mode=2 if window.mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN] else (1 if window.borderless else 0)
  resolution=window.size
@@ -180,6 +184,8 @@ func _read_settings(file: String) -> bool:
  if saved_motion is bool: reduced_card_motion=saved_motion
  var saved_update=config.get_value("update","check_on_start",true)
  if saved_update is bool: update_check_enabled=saved_update
+ var saved_auto_download=config.get_value("update","auto_download",true)
+ if saved_auto_download is bool: update_auto_download=saved_auto_download
  if saved_limit is int and saved_limit in FRAME_LIMITS: frame_limit=saved_limit
  if saved_vsync is bool: vsync_enabled=saved_vsync
  var saved_mode=config.get_value("display","mode",mode)
@@ -228,6 +234,10 @@ func set_update_check(enabled: bool) -> void:
  if update_check_enabled==enabled: return
  update_check_enabled=enabled;save()
 
+func set_update_auto_download(enabled: bool) -> void:
+ if update_auto_download==enabled: return
+ update_auto_download=enabled;save()
+
 func save() -> void:
  save_error=""
  if not persistence_enabled: return
@@ -246,6 +256,7 @@ func save() -> void:
  config.set_value("gameplay","cursed_plate_masochist_mode",cursed_plate_masochist_mode)
  config.set_value("onboarding","first_battle_tutorial_seen",first_battle_tutorial_seen)
  config.set_value("update","check_on_start",update_check_enabled)
+ config.set_value("update","auto_download",update_auto_download)
  config.set_value("audio","card_music_enabled",card_music_enabled)
  config.set_value("audio","card_music_volume",card_music_volume)
  config.set_value("audio","doubao_voice_enabled",doubao_voice_enabled)

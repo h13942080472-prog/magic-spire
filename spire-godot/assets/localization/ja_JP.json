@@ -428,7 +428,7 @@
       "text": "起動時に更新を確認する"
     },
     "ui.settings.update_check_note": {
-      "source": "只匿名读取一个公开文件，不发送任何信息。",
+      "source": "只匿名读取公开文件，不发送任何信息。",
       "text": "公開ファイルを匿名で読むだけで、何も送信しません。"
     },
     "ui.settings.update_now": {
@@ -450,6 +450,82 @@
     "ui.update.mirror": {
       "source": "GitHub 备用",
       "text": "GitHub ミラー"
+    },
+    "ui.update.patch.notice": {
+      "source": "可更新到 {version}（补丁约 {size} MB）",
+      "text": "{version} に更新できます（パッチ約 {size} MB）"
+    },
+    "ui.update.patch.install": {
+      "source": "立即更新",
+      "text": "今すぐ更新"
+    },
+    "ui.update.patch.web": {
+      "source": "网页下载",
+      "text": "Web でダウンロード"
+    },
+    "ui.update.patch.downloading": {
+      "source": "正在下载 {version}…",
+      "text": "{version} をダウンロード中…"
+    },
+    "ui.update.patch.cancel": {
+      "source": "取消",
+      "text": "キャンセル"
+    },
+    "ui.update.patch.ready": {
+      "source": "新版本已就绪，下次启动生效",
+      "text": "新しいバージョンの準備ができました。次回起動時に反映されます"
+    },
+    "ui.update.patch.restart": {
+      "source": "立即重启",
+      "text": "今すぐ再起動"
+    },
+    "ui.update.patch.later": {
+      "source": "稍后",
+      "text": "後で"
+    },
+    "ui.update.patch.failed": {
+      "source": "更新没有完成：{reason}",
+      "text": "更新が完了しませんでした：{reason}"
+    },
+    "ui.update.patch.retry": {
+      "source": "重试",
+      "text": "再試行"
+    },
+    "ui.update.patch.restart_failed": {
+      "source": "无法自动重启，请手动重新打开游戏",
+      "text": "自動で再起動できませんでした。ゲームを手動で開き直してください"
+    },
+    "ui.update.patch.reason.network": {
+      "source": "网络连接失败",
+      "text": "ネットワーク接続に失敗しました"
+    },
+    "ui.update.patch.reason.http": {
+      "source": "服务器没有给出文件",
+      "text": "サーバーがファイルを返しませんでした"
+    },
+    "ui.update.patch.reason.size": {
+      "source": "文件超过声明大小",
+      "text": "ファイルが宣言サイズを超えています"
+    },
+    "ui.update.patch.reason.hash": {
+      "source": "文件校验不符",
+      "text": "ファイルの検証が一致しません"
+    },
+    "ui.update.patch.reason.redirect": {
+      "source": "下载地址跳转异常",
+      "text": "ダウンロード先のリダイレクトが異常です"
+    },
+    "ui.update.patch.reason.storage": {
+      "source": "无法写入本地文件",
+      "text": "ローカルファイルに書き込めません"
+    },
+    "ui.update.patch.reason.cancelled": {
+      "source": "已取消",
+      "text": "キャンセルしました"
+    },
+    "ui.settings.update_auto_download": {
+      "source": "发现补丁时自动下载",
+      "text": "パッチを自動でダウンロード"
     },
     "ui.update.checking": {
       "source": "正在检查更新…",

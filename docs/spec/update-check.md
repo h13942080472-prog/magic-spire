@@ -1,6 +1,6 @@
 # 游戏内检查更新与提示
 
-契约文件：一次签名清单读取、唯一判定、主页提示与两个跳转按钮、设置页开关的语义；
+契约文件：一次签名清单读取、唯一判定、主页提示与跳转按钮、补丁下载与主页补丁提示、设置页两个开关的语义；
 发布侧清单生成与签名两份脚本的接口。
 内部实现以代码为准，接口语义以本文件为准；函数名与稳定 ID 是锚点，本文件不写行号。
 本文件不写执行结果：通过／失败／未执行与红集登记 `docs/record/verification.md`。
@@ -15,8 +15,8 @@
   `spire-godot/update/update_manifest.gd::evaluate` 判定，主页与设置页只显示判定结果。
 - 发布侧同样只有一条链路：`spire-godot/tools/export-patch.ps1` 生成补丁（可选），`spire-godot/tools/update-manifest.ps1` 生成清单，
   `spire-godot/tools/sign-update-manifest.ps1` 签名，三者见「发布侧脚本」。
-- 不含：主页的补丁提示与自动下载设置项（界面部分）、上传与部署清单（人工动作）、反馈上传。
-  补丁包的下载与落盘见「补丁下载」，启动时的补丁挂载与版本身份见「引导挂载与版本身份」，清单里补丁条目的匹配见「补丁条目匹配」；
+- 不含：上传与部署清单（人工动作）、反馈上传。
+  补丁包的下载与落盘见「补丁下载」，主页的补丁提示、重启与自动下载设置项见「主页补丁提示」，启动时的补丁挂载与版本身份见「引导挂载与版本身份」，清单里补丁条目的匹配见「补丁条目匹配」；
   检查本身仍不写盘：只有补丁下载的字节流入 `staging/`。
 - 模块边界：`spire-godot/update/` 是叶子模块，不引用 `ui`、`core`、`data`、`tests`；
   `core` 与 `data` 也不引用 `update`。发 HTTP 的只有 `spire-godot/update/update_check.gd`。
@@ -70,17 +70,19 @@ func auto_download_allowed() -> bool     # 自动下载门槛，补丁下载的�
 manifest_url="https://update.magicspire.xyz/v1/manifest.json"
 check_on_start=true
 
-# 开关：ui/display_settings.gd，写入既有 user://display-settings.cfg 的一节
+# 开关：ui/display_settings.gd，写入既有 user://display-settings.cfg 的同一节 [update]
 var update_check_enabled: bool           # 出厂 true
 func set_update_check(enabled: bool) -> void   # 保存键 update/check_on_start
+var update_auto_download: bool           # 出厂 true；与 update_check_enabled 互相独立
+func set_update_auto_download(enabled: bool) -> void   # 保存键 update/auto_download
 
 # 主页与设置页（ui/main.gd 持有，ui/home_screen.gd 只调用）
 var update_check                          # 场景进入树之前创建，探针可在 _ready 前装 transport；宿主在入树前被释放时一并释放
 var open_url: Callable                    # 唯一跳转入口；探针替换为记录器
-func _home_update_notice() -> void        # 节点 HomeUpdateNotice／HomeUpdateDownload／HomeUpdateMirror
+func _home_update_notice() -> void        # 节点 HomeUpdateNotice 及各阶段的子节点，见「主页补丁提示」
 func _open_update_url(url: String) -> void # 只接受 https://，默认 OS.shell_open
 func _manual_update_check() -> void       # 设置页「立即检查」：不受启动开关影响
-# 设置页节点：UpdateCheckEnabled（CheckButton）、UpdateCheckNow、UpdateCheckStatus
+# 设置页节点：UpdateCheckEnabled（CheckButton）、UpdateAutoDownload（CheckButton，紧跟其后）、UpdateCheckNow、UpdateCheckStatus
 ```
 
 - `notice` 只含上面列出的八个字段，匹配到补丁时再多一个 `patch` 键：清单里的其它字段（如完整包的 `sha256`）不进入 `offer`。
@@ -90,13 +92,14 @@ func _manual_update_check() -> void       # 设置页「立即检查」：不受
   因此主页左侧标题区仍只有原来四个子节点（`HomeTitle`、`LanguageSelection`、
   `HomeDisclaimer`、`HomeSettingsSaveNotice`）。矩形与主页其它控件不相交。
 - 提示内容：首行给出最新版本号与按 `bytes` 换算、保留一位小数的约 MB 大小；`revoked=true` 时改用撤回文案。
-- 提示按钮：两个按钮分别打开 `offer.url`（`HomeUpdateDownload`）与 `offer.mirror`
-  （`HomeUpdateMirror`），都只经 `_open_update_url`。
+- 提示按钮（没有补丁时，阶段 `full`）：`HomeUpdateDownload` 打开 `offer.url`，`HomeUpdateMirror` 打开 `offer.mirror`，都只经 `_open_update_url`；
+  两个地址相同时只建 `HomeUpdateDownload`。有补丁时的按钮见「主页补丁提示」。
 - 设置页状态（`UpdateCheckStatus`）：检查在途显示 `ui.update.checking`；有 `notice` 时显示
   `ui.update.available` 与版本号；已验签且不是更新时显示 `ui.update.latest`；拒绝原因不显示文本。
 - 文案走本地化：`ui.update.notice`、`ui.update.notice.revoked`、`ui.update.download`、
   `ui.update.mirror`、`ui.update.checking`、`ui.update.available`、`ui.update.latest`、
-  `ui.settings.update_check`、`ui.settings.update_check_note`、`ui.settings.update_now`。
+  `ui.settings.update_check`、`ui.settings.update_check_note`、`ui.settings.update_now`；补丁提示与自动下载开关的文案见「主页补丁提示」。
+- 设置页说明 `ui.settings.update_check_note` 是对玩家的承诺：「只匿名读取公开文件，不发送任何信息。」（清单、签名与补丁包都是公开文件）。
 
 ## 引导挂载与版本身份
 
@@ -266,8 +269,44 @@ func commit_patch(to: String, bytes: int, sha256: String) -> String
   其后 `offer.kind!="notice"` → `none`；`offer.patch` 为空 → `full`；`failed` 且失败的补丁就是 offer 的补丁 → `failed`；其余 `available`。
 - 写入点各一个：`state.json` 只经 `write_state`；`patches/<to>.pck` 只由 `commit_patch` 从 `.part` 改名而来；`staging/` 里的字节由引擎按
   `staging_path` 流式写入，删除只经 `clear_staging`；`download` 只经 `_set_download`。`update_check.gd` 自己不删、不改名任何文件。
-- 后端与界面的衔接：自动门槛读 `host.display_settings.update_auto_download`，该设置项由界面部分提供；在它提供之前，生产里没有宿主设置项，
-  自动下载不会发生，`download_patch` 只能由测试替身或后续的界面调用。
+- 后端与界面的衔接：自动门槛读 `host.display_settings.update_auto_download`（`ui/display_settings.gd`，出厂 true）；界面的按钮也只经
+  `download_patch`／`cancel_download` 发起动作，见「主页补丁提示」。
+
+## 主页补丁提示
+
+收束对象：**把 `offer` 与 `download` 投影成主页上的一块提示，并把玩家的点击交回后端或重启入口**。阶段只有一个判定
+`spire-godot/update/update_check.gd::notice_phase`，界面 `spire-godot/ui/main.gd::_home_update_notice` 只按它的结果建节点；
+重启只有 `spire-godot/ui/main.gd::_restart_for_update`。本节不含下载判定（见「补丁下载」）。
+
+```gdscript
+# spire-godot/ui/main.gd（增补）
+var process_launcher: Callable   # 测试接缝 (path: String, args: PackedStringArray) -> int；缺省调 OS.create_process
+var quit_request: Callable       # 测试接缝 () -> void；缺省 get_tree().quit()
+var update_notice_dismissed=false  # 「稍后」：只在本进程内收起就绪提示，不落盘
+func _restart_for_update() -> void                                  # 唯一重启入口
+func _on_update_download_changed(download: Dictionary) -> void     # show_home → render；设置页 → _refresh_drawers
+func _on_update_download_progress(received: int, total: int) -> void  # 只改当前 HomeUpdateProgress 的 value／max_value，不 render
+```
+
+| 阶段（`HomeUpdateNotice` 的 meta `update_phase`） | 子节点与动作 |
+| --- | --- |
+| `downloading` | 标题 `ui.update.patch.downloading`；`HomeUpdateProgress`（ProgressBar）；`HomeUpdateCancel` → `cancel_download()` |
+| `ready` | 标题 `ui.update.patch.ready`；`HomeUpdateRestart` → `_restart_for_update()`；`HomeUpdateLater` → 置 `update_notice_dismissed` 后重建主页；重启失败后多 `HomeUpdateRestartFailed`。`update_notice_dismissed` 为真时整块不显示 |
+| `none` | 无提示 |
+| `full` | 见「接口」的整包提示与提示按钮 |
+| `failed` | 标题 `HomeUpdateReason`（meta `update_reason`＝`download.reason`）；`HomeUpdateRetry` → `download_patch(offer.patch)`（从主链重来）；`HomeUpdateWeb` |
+| `available` | 标题 `ui.update.patch.notice`：目标版本 `offer.patch.to` 与按 `offer.patch.bytes` 换算的约 MB；`HomeUpdateInstall` → `download_patch(offer.patch)`；`HomeUpdateWeb` |
+
+- `HomeUpdateWeb`（「网页下载」）打开整包主链 `offer.url`，只经 `_open_update_url`。
+- 自动下载：启动检查与「立即检查」走同一个 `_finish`，`offer.patch` 非空且自动门槛成立时开始下载；关掉 `update_auto_download` 只影响这一步，
+  手动 `HomeUpdateInstall` 照常下载；关掉启动检查时不检查也就不下载。失败或取消之后本次运行不再自动下载。
+- 下载在后台进行，主页其它按钮照常可用；局内收到状态变化只记录，回到主页时按阶段显示，不弹窗。
+- 重启（`_restart_for_update`）：只在 `download.state=="ready"` 时执行；以 `OS.get_executable_path()` 与 `OS.get_cmdline_args()` 启动新进程，
+  返回的 pid 大于 0 才退出当前进程（先启动、后退出）；否则不退出，置重启失败并重建主页。新进程按「引导挂载与版本身份」挂载 pending 补丁。
+- 界面只读 `update_check.offer`、`update_check.download` 与 `notice_phase`，不写 `user://updates`、不调存储写函数、不比较版本、不校验包体。
+- 文案：`ui.update.patch.notice`、`.install`、`.web`、`.downloading`、`.cancel`、`.ready`、`.restart`、`.later`、`.failed`、`.retry`、`.restart_failed`，
+  失败原因 `ui.update.patch.reason.<id>`（`network`、`http`、`size`、`hash`、`redirect`、`storage`、`cancelled`；三种重定向失败共用 `redirect`），
+  设置项 `ui.settings.update_auto_download`。
 
 ## 输入域
 
@@ -421,7 +460,7 @@ func commit_patch(to: String, bytes: int, sha256: String) -> String
 取证方式：规则侧用真实 `Crypto.generate_rsa` 现场生成密钥对、把**公钥**交给 `evaluate`，并复放提交在
 `tests/fixtures/update/` 的 OpenSSL 夹具（公钥 PEM、清单与签名）与两份发布侧脚本产出的两平台夹具
 （`tests/fixtures/update/release-scripts/`：一次性公钥、五份输入（含占位补丁包与元信息）、清单与签名；私钥用后即删）；
-生产键表按 DER sha256 钉住。UI 侧走真实 `main.tscn` 与真实点击，transport 替身回答两次 GET。
+生产键表按 DER sha256 钉住。UI 侧走真实 `main.tscn` 与真实点击，transport 替身回答两次 GET；主页补丁提示另由 `download_transport` 替身回答下载请求，重启经 `process_launcher`／`quit_request` 记录器取证。
 补丁下载只经 `download_transport` 替身取证（规则分类 `update` 的具名 check，见依赖文档），引擎侧三项事实
 （`max_redirects=0` 时 3xx 以 `RESULT_REDIRECT_LIMIT_REACHED` 交回且带响应头、`download_file` 模式下 `body_size_limit` 照样中止、取消之后 `.part` 不再残留）
 由一次本机回环明文 HTTP 探针取证，登记在 `docs/record/verification.md`；

@@ -413,7 +413,7 @@
       "context": "设置页：启动时自动检查更新的开关"
     },
     "ui.settings.update_check_note": {
-      "text": "只匿名读取一个公开文件，不发送任何信息。",
+      "text": "只匿名读取公开文件，不发送任何信息。",
       "context": "设置页：自动检查更新的说明"
     },
     "ui.settings.update_now": {
@@ -435,6 +435,82 @@
     "ui.update.mirror": {
       "text": "GitHub 备用",
       "context": "主页更新提示的备用跳转按钮"
+    },
+    "ui.update.patch.notice": {
+      "text": "可更新到 {version}（补丁约 {size} MB）",
+      "context": "主页补丁提示标题：可下载的补丁"
+    },
+    "ui.update.patch.install": {
+      "text": "立即更新",
+      "context": "主页补丁提示：开始下载补丁的按钮"
+    },
+    "ui.update.patch.web": {
+      "text": "网页下载",
+      "context": "主页补丁提示：打开整包下载页的按钮"
+    },
+    "ui.update.patch.downloading": {
+      "text": "正在下载 {version}…",
+      "context": "主页补丁提示标题：补丁下载中"
+    },
+    "ui.update.patch.cancel": {
+      "text": "取消",
+      "context": "主页补丁提示：取消下载的按钮"
+    },
+    "ui.update.patch.ready": {
+      "text": "新版本已就绪，下次启动生效",
+      "context": "主页补丁提示标题：补丁已下载并校验"
+    },
+    "ui.update.patch.restart": {
+      "text": "立即重启",
+      "context": "主页补丁提示：重启游戏的按钮"
+    },
+    "ui.update.patch.later": {
+      "text": "稍后",
+      "context": "主页补丁提示：收起就绪提示的按钮"
+    },
+    "ui.update.patch.failed": {
+      "text": "更新没有完成：{reason}",
+      "context": "主页补丁提示标题：下载失败或已取消"
+    },
+    "ui.update.patch.retry": {
+      "text": "重试",
+      "context": "主页补丁提示：重新下载的按钮"
+    },
+    "ui.update.patch.restart_failed": {
+      "text": "无法自动重启，请手动重新打开游戏",
+      "context": "主页补丁提示：自动重启失败"
+    },
+    "ui.update.patch.reason.network": {
+      "text": "网络连接失败",
+      "context": "补丁下载失败原因：网络"
+    },
+    "ui.update.patch.reason.http": {
+      "text": "服务器没有给出文件",
+      "context": "补丁下载失败原因：服务器状态码"
+    },
+    "ui.update.patch.reason.size": {
+      "text": "文件超过声明大小",
+      "context": "补丁下载失败原因：超过声明大小"
+    },
+    "ui.update.patch.reason.hash": {
+      "text": "文件校验不符",
+      "context": "补丁下载失败原因：哈希或大小不符"
+    },
+    "ui.update.patch.reason.redirect": {
+      "text": "下载地址跳转异常",
+      "context": "补丁下载失败原因：重定向不合规"
+    },
+    "ui.update.patch.reason.storage": {
+      "text": "无法写入本地文件",
+      "context": "补丁下载失败原因：本机存储"
+    },
+    "ui.update.patch.reason.cancelled": {
+      "text": "已取消",
+      "context": "补丁下载失败原因：玩家取消"
+    },
+    "ui.settings.update_auto_download": {
+      "text": "发现补丁时自动下载",
+      "context": "设置页：发现补丁时自动下载的开关"
     },
     "ui.update.checking": {
       "text": "正在检查更新…",

@@ -413,8 +413,8 @@
       "text": "Check for updates at startup"
     },
     "ui.settings.update_check_note": {
-      "source": "只匿名读取一个公开文件，不发送任何信息。",
-      "text": "Reads one public file anonymously and sends nothing."
+      "source": "只匿名读取公开文件，不发送任何信息。",
+      "text": "Reads public files anonymously and sends nothing."
     },
     "ui.settings.update_now": {
       "source": "立即检查",
@@ -435,6 +435,82 @@
     "ui.update.mirror": {
       "source": "GitHub 备用",
       "text": "GitHub mirror"
+    },
+    "ui.update.patch.notice": {
+      "source": "可更新到 {version}（补丁约 {size} MB）",
+      "text": "Update to {version} available (patch about {size} MB)"
+    },
+    "ui.update.patch.install": {
+      "source": "立即更新",
+      "text": "Update now"
+    },
+    "ui.update.patch.web": {
+      "source": "网页下载",
+      "text": "Download from web"
+    },
+    "ui.update.patch.downloading": {
+      "source": "正在下载 {version}…",
+      "text": "Downloading {version}…"
+    },
+    "ui.update.patch.cancel": {
+      "source": "取消",
+      "text": "Cancel"
+    },
+    "ui.update.patch.ready": {
+      "source": "新版本已就绪，下次启动生效",
+      "text": "The new version is ready and takes effect on next launch"
+    },
+    "ui.update.patch.restart": {
+      "source": "立即重启",
+      "text": "Restart now"
+    },
+    "ui.update.patch.later": {
+      "source": "稍后",
+      "text": "Later"
+    },
+    "ui.update.patch.failed": {
+      "source": "更新没有完成：{reason}",
+      "text": "Update not completed: {reason}"
+    },
+    "ui.update.patch.retry": {
+      "source": "重试",
+      "text": "Retry"
+    },
+    "ui.update.patch.restart_failed": {
+      "source": "无法自动重启，请手动重新打开游戏",
+      "text": "Could not restart automatically; please reopen the game"
+    },
+    "ui.update.patch.reason.network": {
+      "source": "网络连接失败",
+      "text": "network connection failed"
+    },
+    "ui.update.patch.reason.http": {
+      "source": "服务器没有给出文件",
+      "text": "the server did not provide the file"
+    },
+    "ui.update.patch.reason.size": {
+      "source": "文件超过声明大小",
+      "text": "the file is larger than declared"
+    },
+    "ui.update.patch.reason.hash": {
+      "source": "文件校验不符",
+      "text": "the file failed verification"
+    },
+    "ui.update.patch.reason.redirect": {
+      "source": "下载地址跳转异常",
+      "text": "the download address redirected abnormally"
+    },
+    "ui.update.patch.reason.storage": {
+      "source": "无法写入本地文件",
+      "text": "could not write the local file"
+    },
+    "ui.update.patch.reason.cancelled": {
+      "source": "已取消",
+      "text": "cancelled"
+    },
+    "ui.settings.update_auto_download": {
+      "source": "发现补丁时自动下载",
+      "text": "Download patches automatically"
     },
     "ui.update.checking": {
       "source": "正在检查更新…",

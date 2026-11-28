@@ -20,6 +20,7 @@ const ImpactFeedback=preload("res://ui/impact_feedback.gd")
 const Queries=preload("res://ui/target_queries.gd")
 const SaveStore=preload("res://core/save_store.gd")
 const UpdateStore=preload("res://update/update_store.gd")
+const UpdateCheck=preload("res://update/update_check.gd")
 const PRISON_CAPTURE_INTRO_ART={
  "leather":preload("res://assets/art/prison-capture-intro-leather-v1.png"),
  "rope":preload("res://assets/art/prison-capture-intro-rope-v1.png"),
@@ -74,6 +75,16 @@ var update_check=preload("res://update/update_check.gd").new()
 var update_store=null
 # The single launch point for both offer links; a probe or a test replaces it with a recorder.
 var open_url=Callable()
+# docs/spec/update-check.md「主页补丁提示」: restart seams. The launcher is (path, args) -> pid and
+# defaults to the engine's process start; the quit request defaults to leaving the tree.
+var process_launcher=Callable()
+var quit_request=Callable()
+# "Later" hides the ready notice for this process only; it is never saved.
+var update_notice_dismissed=false
+# A restart whose launcher returned no process keeps the ready notice and says so.
+var update_restart_failed=false
+# The progress bar of the current notice; the progress tick updates it in place, never render().
+var update_progress_bar: ProgressBar=null
 
 var game_factory=Game
 var game=Game.new()
@@ -239,6 +250,8 @@ func _ready() -> void:
  update_check.host=self
  add_child(update_check)
  update_check.checked.connect(_on_update_checked)
+ update_check.download_changed.connect(_on_update_download_changed)
+ update_check.download_progress.connect(_on_update_download_progress)
  _start_update_check()
 
 func _save_progress(replace_incompatible: bool=false) -> void:
@@ -284,32 +297,111 @@ func _on_update_checked(_offer: Dictionary) -> void:
  if show_home: render(view)
  elif show_options: _refresh_drawers()
 
-# docs/spec/update-check.md「主页提示」: the notice is a home-only projection of the offer and
-# lives outside GameHome's title area, so the home layout assertions keep their four children.
+# docs/spec/update-check.md「主页提示」「主页补丁提示」: the notice is a home-only projection of the
+# offer and the download state; the phase comes from UpdateCheck.notice_phase alone, this function
+# only builds the nodes of that phase. It lives outside GameHome's title area, so the home layout
+# assertions keep their four children.
 func _home_update_notice() -> void:
+ update_progress_bar=null
  var offer=update_check.offer
- if offer.get("kind","none")!="notice": return
- var size_text="%.1f" % (float(offer.get("bytes",0))/1048576.0)
+ var progress=update_check.download
+ var phase=UpdateCheck.notice_phase(offer,progress)
+ if phase=="none" or (phase=="ready" and update_notice_dismissed): return
+ var patch=offer.get("patch",{}) if offer.get("patch",{}) is Dictionary else {}
+ var target=String(progress.get("patch",{}).get("to","")) if phase in ["downloading","ready"] else String(patch.get("to",""))
  var notice=PanelContainer.new()
  notice.name="HomeUpdateNotice"
+ notice.set_meta("update_phase",phase)
  notice.add_theme_stylebox_override("panel",Palette.window_frame())
  # Sits above the settings-save strip (100,790): the panel is content-sized, so the anchor
  # leaves room for two text rows plus the button row.
  _place(notice,Rect2(100,650,850,104))
  var box=VBoxContainer.new();box.add_theme_constant_override("separation",4)
  notice.add_child(box)
- var params={"version":String(offer.get("version","")),"size":size_text}
- box.add_child(_label(_text("ui.update.notice.revoked","当前版本已撤回，建议更新到 {version}（约 {size} MB）",params) if offer.get("revoked",false) else _text("ui.update.notice","发现新版本 {version}（约 {size} MB）",params),18,GOLD))
+ var title: Label
+ match phase:
+  "full":
+   var params={"version":String(offer.get("version","")),"size":"%.1f" % (float(offer.get("bytes",0))/1048576.0)}
+   title=_label(_text("ui.update.notice.revoked","当前版本已撤回，建议更新到 {version}（约 {size} MB）",params) if offer.get("revoked",false) else _text("ui.update.notice","发现新版本 {version}（约 {size} MB）",params),18,GOLD)
+  "available":
+   title=_label(_text("ui.update.patch.notice","可更新到 {version}（补丁约 {size} MB）",{"version":target,"size":"%.1f" % (float(patch.get("bytes",0))/1048576.0)}),18,GOLD)
+  "downloading":
+   title=_label(_text("ui.update.patch.downloading","正在下载 {version}…",{"version":target}),18,GOLD)
+  "ready":
+   title=_label(_text("ui.update.patch.ready","新版本已就绪，下次启动生效"),18,GOLD)
+  "failed":
+   var reason=String(progress.get("reason",""))
+   title=_label(_text("ui.update.patch.failed","更新没有完成：{reason}",{"reason":_update_reason_text(reason)}),18,GOLD)
+   title.name="HomeUpdateReason";title.set_meta("update_reason",reason)
+ box.add_child(title)
  var notes=String(offer.get("notes",""))
- if not notes.is_empty(): box.add_child(_label(notes.left(200),13,MUTED))
+ if phase in ["full","available"] and not notes.is_empty(): box.add_child(_label(notes.left(200),13,MUTED))
+ if phase=="ready" and update_restart_failed:
+  var failed=_label(_text("ui.update.patch.restart_failed","无法自动重启，请手动重新打开游戏"),13,RED)
+  failed.name="HomeUpdateRestartFailed";box.add_child(failed)
  var row=HBoxContainer.new();row.add_theme_constant_override("separation",12)
  box.add_child(row)
- var download=_button(_text("ui.update.download","下载新版"),func():_open_update_url(String(offer.get("url",""))),CYAN)
- download.name="HomeUpdateDownload";download.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- download.add_theme_font_size_override("font_size",16);row.add_child(download)
- var mirror=_button(_text("ui.update.mirror","GitHub 备用"),func():_open_update_url(String(offer.get("mirror",""))),MUTED)
- mirror.name="HomeUpdateMirror";mirror.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- mirror.add_theme_font_size_override("font_size",16);row.add_child(mirror)
+ match phase:
+  "full":
+   _update_notice_button(row,"HomeUpdateDownload",_text("ui.update.download","下载新版"),func():_open_update_url(String(offer.get("url",""))),CYAN)
+   # Same address on both links: one button is enough.
+   if String(offer.get("url",""))!=String(offer.get("mirror","")):
+    _update_notice_button(row,"HomeUpdateMirror",_text("ui.update.mirror","GitHub 备用"),func():_open_update_url(String(offer.get("mirror",""))),MUTED)
+  "available":
+   _update_notice_button(row,"HomeUpdateInstall",_text("ui.update.patch.install","立即更新"),func():update_check.download_patch(patch),CYAN)
+   _update_notice_button(row,"HomeUpdateWeb",_text("ui.update.patch.web","网页下载"),func():_open_update_url(String(offer.get("url",""))),MUTED)
+  "downloading":
+   var bar=ProgressBar.new();bar.name="HomeUpdateProgress"
+   bar.max_value=maxf(1.0,float(progress.get("patch",{}).get("bytes",0)));bar.value=0
+   bar.size_flags_horizontal=Control.SIZE_EXPAND_FILL;bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+   row.add_child(bar);update_progress_bar=bar
+   _update_notice_button(row,"HomeUpdateCancel",_text("ui.update.patch.cancel","取消"),func():update_check.cancel_download(),MUTED)
+  "ready":
+   _update_notice_button(row,"HomeUpdateRestart",_text("ui.update.patch.restart","立即重启"),_restart_for_update,CYAN)
+   _update_notice_button(row,"HomeUpdateLater",_text("ui.update.patch.later","稍后"),func():update_notice_dismissed=true;render(view),MUTED)
+  "failed":
+   _update_notice_button(row,"HomeUpdateRetry",_text("ui.update.patch.retry","重试"),func():update_check.download_patch(patch),CYAN)
+   _update_notice_button(row,"HomeUpdateWeb",_text("ui.update.patch.web","网页下载"),func():_open_update_url(String(offer.get("url",""))),MUTED)
+
+func _update_notice_button(row: HBoxContainer, node_name: String, text: String, fn: Callable, color: Color) -> void:
+ var button=_button(text,fn,color)
+ button.name=node_name;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ button.add_theme_font_size_override("font_size",16);row.add_child(button)
+
+# The three redirect failures share one player-facing reason; the stable ID stays on the node meta.
+func _update_reason_text(reason: String) -> String:
+ var key="redirect" if reason.begins_with("redirect") else reason
+ var fallback={"network":"网络连接失败","http":"服务器没有给出文件","size":"文件超过声明大小","hash":"文件校验不符","redirect":"下载地址跳转异常","storage":"无法写入本地文件","cancelled":"已取消"}
+ if not fallback.has(key): key="network"
+ return _text("ui.update.patch.reason."+key,String(fallback[key]))
+
+# A download state change refreshes the page that shows it, like a finished check. During a run
+# neither page is shown, so the change is only recorded and the home page shows it on return.
+func _on_update_download_changed(download: Dictionary) -> void:
+ if String(download.get("state",""))!="ready": update_restart_failed=false
+ if show_home: render(view)
+ elif show_options: _refresh_drawers()
+
+# Progress ticks every DOWNLOAD_TICK_SECONDS: only the bar of the current notice changes.
+func _on_update_download_progress(received: int, total: int) -> void:
+ if not is_instance_valid(update_progress_bar): return
+ update_progress_bar.max_value=maxf(1.0,float(total))
+ update_progress_bar.value=received
+
+# docs/spec/update-check.md「主页补丁提示」: the single restart entry. Only a ready patch restarts;
+# the new process is started before this one quits, and a launcher that returns no process
+# keeps this process running with the ready notice and a manual-restart hint.
+func _restart_for_update() -> void:
+ if String(update_check.download.get("state",""))!="ready": return
+ var path=OS.get_executable_path()
+ var args=OS.get_cmdline_args()
+ var pid=int(process_launcher.call(path,args)) if process_launcher.is_valid() else OS.create_process(path,args)
+ if pid>0:
+  if quit_request.is_valid(): quit_request.call()
+  else: get_tree().quit()
+  return
+ update_restart_failed=true
+ if show_home: render(view)
 
 # docs/spec/update-check.md「跳转」: the single launch entry. The URL comes from the verified
 # offer only, and the Callable seam lets a probe record the target instead of a browser.
@@ -4584,7 +4676,12 @@ func _options_drawer() -> void:
  update.button_pressed=display_settings.update_check_enabled
  update.toggled.connect(func(enabled):display_settings.set_update_check(enabled);_refresh_drawers())
  content.add_child(update)
- content.add_child(_label(_text("ui.settings.update_check_note","只匿名读取一个公开文件，不发送任何信息。"),13,MUTED))
+ var auto_download=CheckButton.new();auto_download.name="UpdateAutoDownload"
+ auto_download.text=_text("ui.settings.update_auto_download","发现补丁时自动下载")
+ auto_download.button_pressed=display_settings.update_auto_download
+ auto_download.toggled.connect(func(enabled):display_settings.set_update_auto_download(enabled);_refresh_drawers())
+ content.add_child(auto_download)
+ content.add_child(_label(_text("ui.settings.update_check_note","只匿名读取公开文件，不发送任何信息。"),13,MUTED))
  var check_now=_button(_text("ui.settings.update_now","立即检查"),_manual_update_check,CYAN)
  check_now.name="UpdateCheckNow";content.add_child(check_now)
  var status=_update_status_text()
