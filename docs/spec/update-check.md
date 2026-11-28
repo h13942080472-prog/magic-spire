@@ -252,7 +252,7 @@ func commit_patch(to: String, bytes: int, sha256: String) -> String
   | `RESULT_DOWNLOAD_FILE_CANT_OPEN`、`RESULT_DOWNLOAD_FILE_WRITE_ERROR` | `storage` |
   | 其余 `result`（含 `request` 发不出去） | `network` |
 
-- 镜像重定向（`_redirect_target`，全仓唯一读取响应 `Location` 的位置）：头名不分大小写、值去两端空白；没有 `Location` 或值为空 →
+- 镜像重定向（`_redirect_target`，全仓唯一读取响应 `Location` 的位置）：头名不分大小写（名两端的空白也忽略）、值去两端空白；出现多个 `Location` 头时只认第一个，它无效就失败，不看后面的；没有 `Location` 或值为空 →
   `redirect_missing`；值不以 `https://` 开头（含相对地址）→ `redirect_insecure`；已跟随 `MAX_REDIRECTS` 跳 → `redirect`；
   否则 `clear_staging` 后请求新地址。检查顺序即此顺序：第 4 个重定向即使 `Location` 合法也不被请求。主链是桶直链，不跟随任何重定向。
 - 来源失败：先 `clear_staging`，记一条 `attempts`。主链失败且原因不是 `storage` → 换镜像一次（跳数清零，主链与镜像地址相同时照换）；

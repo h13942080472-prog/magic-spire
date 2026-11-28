@@ -1454,6 +1454,42 @@
       "find": "func _update_notice_button(row: HBoxContainer, node_name: String, text: String, fn: Callable, color: Color) -> void:",
       "replace": "func _update_notice_button(row: HBoxContainer, node_name: String, text: String, fn: Callable, color: Color) -> void:\n if false: OS.create_process(\"mutation\",PackedStringArray())",
       "suite": "architecture"
+    },
+    "redirect_location_header_shapes": {
+      "file": "update/update_check.gd",
+      "find": ".strip_edges().to_lower()==\"location\"",
+      "replace": ".to_lower()==\"location\"",
+      "suite": "update"
+    },
+    "mirror_redirect_rejects_relative_location": {
+      "file": "update/update_check.gd",
+      "find": " if not location.begins_with(URL_PREFIX): return {\"reason\":\"redirect_insecure\"}",
+      "replace": " if location.begins_with(\"http:\"): return {\"reason\":\"redirect_insecure\"}",
+      "suite": "update"
+    },
+    "download_status_domain": {
+      "file": "update/update_check.gd",
+      "find": "const REDIRECT_STATUSES=[301,302,303,307,308]",
+      "replace": "const REDIRECT_STATUSES=[300,301,302,303,304,307,308]",
+      "suite": "update"
+    },
+    "download_size_boundaries": {
+      "file": "update/update_check.gd",
+      "find": " if held==null or bytes<=0 or held.staging_path(to).is_empty():",
+      "replace": " if held==null or bytes<=1 or held.staging_path(to).is_empty():",
+      "suite": "update"
+    },
+    "download_cancel_and_late_results": {
+      "file": "update/update_check.gd",
+      "find": "func deliver_download(result: int, status: int, headers: PackedStringArray) -> void:\n if String(download.state)!=\"downloading\": return",
+      "replace": "func deliver_download(result: int, status: int, headers: PackedStringArray) -> void:\n if false: return",
+      "suite": "update"
+    },
+    "download_same_address_mirror": {
+      "file": "update/update_check.gd",
+      "find": " _begin_request(String(download.patch.get(\"mirror\",\"\")))",
+      "replace": " if String(download.patch.get(\"mirror\",\"\"))!=String(download.patch.get(\"url\",\"\")): _begin_request(String(download.patch.get(\"mirror\",\"\")))",
+      "suite": "update"
     }
   }
 }

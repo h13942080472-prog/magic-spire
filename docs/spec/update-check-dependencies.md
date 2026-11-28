@@ -39,7 +39,7 @@
 | `spire-godot/tests/update_cases.gd.uid`、`spire-godot/tests/update_ui_cases.gd.uid`、`spire-godot/tests/fixtures/update/mount_probe.gd.uid`（新） | 引擎生成的脚本 UID 旁文件 | 只经引擎导入写入；不手工编辑 |
 | `spire-godot/tests/source_text.gd`（头注释） | 消费者清单补 `tests/update_cases.gd`（`tests/update_cases.gd::run_ends_with_writable_check` 经 `normalized_text` 读自身源码） | 只改注释；接口与实现不动 |
 | `docs/spec/check-routing-dependencies.md`「允许的边」 | 补 `tests/update_cases.gd` → `tests/source_text.gd` 一条边 | 只加这一条；其余边与计数不动 |
-| `spire-godot/tests/mutations.json` | 为本片具名 check 追加条目（含引导挂载、有效版本与两条新架构判据；补丁匹配、条目校验、身份传递与导出可行性各一条；补丁下载后端十九条、主页补丁提示与自动下载设置十三条、重启单点判据一条） | 既有条目、`known_gaps` 与冻结清单不变；`find` 仍唯一 |
+| `spire-godot/tests/mutations.json` | 为本片具名 check 追加条目（含引导挂载、有效版本与两条新架构判据；补丁匹配、条目校验、身份传递与导出可行性各一条；补丁下载后端二十五条、主页补丁提示与自动下载设置十三条、重启单点判据一条） | 既有条目、`known_gaps` 与冻结清单不变；`find` 仍唯一 |
 | `docs/spec/update-check.md`、`docs/spec/update-check-dependencies.md`、根 `AGENTS.md` 文档入口表、`docs/spec/project-map.md` 目录表 | 本契约落盘 | `docs/spec/` 被取代即删 |
 | `docs/spec/packaging.md` | 流水线加「生成并签名更新清单」一步，链接本契约；两处人工「生成最终 ZIP」步骤的 SHA256 改为引用清单里的值 | 发行 ZIP 的 SHA256 只有清单一个来源，人工步骤不另算；其余打包契约不变；补丁 PCK 的增补：每版发行包仓外归档、可选步骤「生成补丁」（`tools/export-patch.ps1` → 成品叠加验收 → 上传桶与 GitHub Release → 核对公网 → `update-manifest.ps1` → 签名 → 最后上传清单与 `.sig`）、首个含引导场景的版本只发完整包 |
 
@@ -48,7 +48,7 @@
 判据名＝测试里的具名 check（断言标签 `UPDATE <name>:`／`DEP <name>:` 的 `<name>`，也是该 check 的函数名）。
 表与 `tests/update_cases.gd`、`tests/update_ui_cases.gd`、`tests/architecture_cases.gd` 的 update 具名 check
 **双向相等**：一条判据一行，一行只点名一个检查；漏行、多行、改名或幽灵条目都要同批改表。
-本版共 117 条（规则 79、窗口 25、架构 13），按 `tests/<file>.gd::<name>` 逐名核对。
+本版共 123 条（规则 85、窗口 25、架构 13），按 `tests/<file>.gd::<name>` 逐名核对。
 
 | 判据 | 执行它的检查 |
 | --- | --- |
@@ -164,6 +164,12 @@
 | 镜像的重定向只认绝对 `https://`：`http://`、相对地址、其它协议、大写协议都判 `redirect_insecure` 且从不被请求 | `tests/update_cases.gd::mirror_redirect_requires_https`（规则分类 `update`） |
 | 镜像的重定向缺 `Location`（无头、空值、别的头名）判 `redirect_missing` | `tests/update_cases.gd::mirror_redirect_needs_location`（规则分类 `update`） |
 | 镜像至多跟随 3 跳（镜像侧共 4 个请求）；第 4 个重定向判 `redirect` 且其 `Location` 从不被请求；头名不分大小写、值去两端空白；每跳前 `staging/` 为空 | `tests/update_cases.gd::mirror_redirect_hop_limit`（规则分类 `update`） |
+| `Location` 头的形状：头名大小写与两端空白、冒号后无空格、值两端的空白与制表符都能读到；多个 `Location` 头只认第一个（第一个不安全或为空即失败，不看第二个）；仅有近似头名（`X-Location`、`Content-Location`）或没有冒号判 `redirect_missing` | `tests/update_cases.gd::redirect_location_header_shapes`（规则分类 `update`） |
+| 镜像的相对 `Location`（`/x`、`x`、`//host/x`、`./x`、`../x`、`?q`、`#frag`）与其它协议判 `redirect_insecure` 且从不被请求；主链上同样的值是 `redirect`；状态文件逐字节不变、无 `.part` | `tests/update_cases.gd::mirror_redirect_rejects_relative_location`（规则分类 `update`） |
+| 状态码域：只有 200 是包；301／302／303／307／308 在主链判 `redirect`（`Location` 从不被请求）、在镜像跟随合法 `Location`；300、304、其余 2xx、4xx、5xx 在主链与镜像都判 `http` 且不被跟随（即使带 `Location`），镜像上 `http` 结束下载且无第三个请求；主链 404 后镜像正确则 `ready` | `tests/update_cases.gd::download_status_domain`（规则分类 `update`） |
+| 大小边界：`patch.bytes` 为 1 时请求上限为 1 且 1 字节包被接受；空包体对 1 字节声明是 `hash`；比声明多 1 字节的包体在两个来源都是 `hash` 且不提交；声明大小等于 `MAX_PATCH_BYTES` 时原样作为请求上限（超过上限的补丁不成为提示，见 `patch_entry_domain_and_compat`） | `tests/update_cases.gd::download_size_boundaries`（规则分类 `update`） |
+| 取消与迟到结果：空闲时、主链下载中、已换镜像后、镜像跟随的一跳中、提交完成之后，取消与之后到达的成功或失败结果都不改 `download`、不发请求、不改状态文件；取消后无 `.part`，状态文件逐字节不变 | `tests/update_cases.gd::download_cancel_and_late_results`（规则分类 `update`） |
+| `patch.url` 与 `patch.mirror` 同址：主链失败后照换，对同一地址恰好再请求一次，第二次成功则 `ready`，两次都失败则 `failed`／`network`，无 `.part`，已安装状态不变 | `tests/update_cases.gd::download_same_address_mirror`（规则分类 `update`） |
 | 自动下载只随玩家设置：关着 0 个请求，打开后下一次检查 1 个请求；无宿主或设置对象没有该项为关 | `tests/update_cases.gd::auto_download_respects_settings_toggle`（规则分类 `update`） |
 | 30 秒没有新字节判 `network` 并换镜像，镜像也卡住则 `failed`；字节持续增长不判卡住；每拍发布（已收，声明大小） | `tests/update_cases.gd::download_stall_fails_over`（规则分类 `update`） |
 | 主页提示阶段的唯一判定 `notice_phase`：下载中与就绪优先，其后无提示、完整包、失败（限同一补丁）、可更新 | `tests/update_cases.gd::notice_phase_domain`（规则分类 `update`） |

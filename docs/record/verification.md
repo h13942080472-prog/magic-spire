@@ -5390,3 +5390,18 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
   `patch_offer_auto_downloads_on_start`、`download_progress_updates_in_place`、`patch_offer_waits_when_auto_off`、`install_now_starts_download`、`cancel_offers_retry_and_web`、`ready_offers_restart_and_later`、`restart_launches_then_quits`、`later_hides_notice_for_session`、`both_sources_failed_shows_reason`、`retry_restarts_from_main`、`web_download_opens_full_page`、`full_notice_single_button_when_same_link`、`auto_download_toggle_persists`、既有的 `toggle_off_skips_startup`（扩展断言后复核）、`update_restart_single_entry`。
 - 接线：`patch_offer_auto_downloads_on_start` 在真实 `main.tscn` 上、显示设置保持出厂默认（不注入 `update_auto_download`），`check()` 给出带补丁的 offer 后恰好 1 个下载请求，经 `update_check.gd::_finish` 读真实宿主的设置发起。`--script` 下延迟的启动调用不会自动发起检查，窗口用例直接调 `check()`，与它走同一入口。
 - 未验证：成品里「立即重启」的真实进程交接；真实 `https` 与公网下载；Android。
+
+## 2026-11-29 补丁下载后端加固，中档（`update/update_check.gd` 重定向与结果处理、`update/update_store.gd` 提交写口、`tests/update_cases.gd`）
+
+域：补丁下载后端的六个输入域（`Location` 头形态、相对 `Location`、3xx／4xx／5xx 状态码、大小边界、各阶段取消与迟到结果、`url` 与 `mirror` 同址）；规则分类 `update`，传输替身，不访问公网。档次：中（引擎 headless 规则套件）。
+基线 HEAD `35c3e2e`。沙盒 `%APPDATA%` 为 `C:\1\magic-spire\tmp\io-patch-mount\p3h\appdata`；真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
+
+- 新增六条具名 check：`redirect_location_header_shapes`、`mirror_redirect_rejects_relative_location`、`download_status_domain`、`download_size_boundaries`、`download_cancel_and_late_results`、`download_same_address_mirror`。先在既有实现上跑（运行 `20261128T162635020-60628`）：6 条红，全部是 check 自身的写法错误（状态码 200 的步骤没有写包体；迟到成功的替身写入重新造出 `.part`），修正后同实现上全绿（运行 `20261128T162851180-21276`，`update` 554 条断言）。没有产品缺陷，`update_check.gd`、`update_store.gd` 未改。
+- 既有覆盖之外的实际行为（现由具名 check 钉住）：多个 `Location` 头只认第一个；`300`、`304` 与其余非 200 状态在主链与镜像都是 `http`，只有 `301`／`302`／`303`／`307`／`308` 走重定向；`patch.url` 与 `patch.mirror` 同址时主链失败后对同一地址恰好再请求一次（与 `docs/spec/update-check.md`「来源失败」一致）。
+- 突变（`tools/check-mutation.ps1 -Check <名>`）六条逐条变红并逐字节还原，还原后哈希前缀 `update/update_check.gd` `52733B187B80`：
+  `redirect_location_header_shapes`（`20261128T163108701-59124`）、`mirror_redirect_rejects_relative_location`（`20261128T163155178-57284`）、`download_status_domain`（`20261128T163243350-61616`）、`download_size_boundaries`（`20261128T163333208-44292`）、`download_cancel_and_late_results`（`20261128T163422407-59460`）、`download_same_address_mirror`（`20261128T163738751-55144`）。
+  `download_same_address_mirror` 的首个突变（把换源后的来源仍记为 `url`）造成无限递归的栈溢出，被工具判为运行时失败而非判据红（`20261128T163512542-46416`，已还原），改用「同址时不发镜像请求」的突变后变红。
+- 规则门禁（`tools/check.ps1 -Suite update,architecture,localization,runner -KeepGoing`，运行 `20261128T163830206-69328`）：`localization`、`update` PASS（`update` 555 条断言）；`architecture`、`runner` FAIL，39 条 `ERROR:`（37 条互异），与清洁之后同分类的上一轮门禁逐行相同，无新增行；日志无 `resources still in use`、`ObjectDB instances were leaked`。
+- 窗口门禁（`tools/check.ps1 -UIOnly -UISuite update,home,interface,display -KeepGoing`，运行 `20261128T164340712-66724`）：`update`、`home` PASS；`display`、`interface` FAIL，32 条 `ERROR:`，与清洁之后同分类的上一轮门禁逐行相同，无新增行。
+- 其它门禁：`tools/check-index.ps1 -Write` 后复检零漂移；`tools/check-docs.ps1` `DOCS PASS: 53 rule-class document(s), 4215 reference(s) checked`。
+- 未验证：真实 `https`、公网桶直链与 GitHub 302 链；成品里的下载线程；Android。取消之后立即重试时旧请求的迟到结果只靠引擎 `cancel_request` 不再回调，传输替身上无法区分。

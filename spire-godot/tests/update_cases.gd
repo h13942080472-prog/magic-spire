@@ -135,6 +135,12 @@ static func run(t) -> void:
  auto_download_respects_settings_toggle(t)
  download_stall_fails_over(t)
  notice_phase_domain(t)
+ redirect_location_header_shapes(t)
+ mirror_redirect_rejects_relative_location(t)
+ download_status_domain(t)
+ download_size_boundaries(t)
+ download_cancel_and_late_results(t)
+ download_same_address_mirror(t)
  engine_mounter_loads_a_real_pack(t)
  suite_leaves_res_build_writable(t)
 
@@ -1949,6 +1955,223 @@ static func download_stall_fails_over(t) -> void:
  moving.check._poll_progress()
  t.check(moving.progress.size()==ticks*3,"UPDATE download_stall_fails_over: ticks after the download left downloading publish nothing")
  download_free(moving)
+
+# A world whose declared pack is `content` instead of the default fixture pack.
+static func dl_sized_world(label: String, content: PackedByteArray) -> Dictionary:
+ var world=download_world(label)
+ world.content=content
+ world.patch.bytes=content.size()
+ world.patch.sha256=sha_hex(content)
+ return world
+
+# The Location header is read in one place: the name ignores case and padding, the value is
+# trimmed, and the first Location header decides (a later one is never a second chance).
+static func redirect_location_header_shapes(t) -> void:
+ var first=DL_HOP+"first"
+ var second=DL_HOP+"second"
+ var rows=[
+  ["lower-case name",["location: "+first],first,""],
+  ["upper-case name",["LOCATION: "+first],first,""],
+  ["no space after the colon",["Location:"+first],first,""],
+  ["padding around the name and the value",["  Location : "+first+"  "],first,""],
+  ["tab padding",["Location:\t"+first+"\t"],first,""],
+  ["two headers, the first wins",["Location: "+first,"Location: "+second],first,""],
+  ["two headers, an insecure first one is not skipped",["Location: http://insecure.example.org/x","Location: "+second],"","redirect_insecure"],
+  ["two headers, an empty first one is not skipped",["Location: ","Location: "+second],"","redirect_missing"],
+  ["only look-alike names",["X-Location: "+first,"Content-Location: "+first],"","redirect_missing"],
+  ["no colon",["Location "+first],"","redirect_missing"],
+ ]
+ for row in rows:
+  var world=download_world("dl-location-shape")
+  var before=dl_state_bytes(world)
+  world.steps=[dl_half(world),{"result":HTTPRequest.RESULT_SUCCESS,"status":302,"headers":PackedStringArray(row[1])},dl_good(world)]
+  world.check.download_patch(world.patch)
+  var shown=String(row[0])
+  var followed=not String(row[2]).is_empty()
+  var expected=[DL_URL,DL_MIRROR,String(row[2])] if followed else [DL_URL,DL_MIRROR]
+  t.check(dl_urls(world)==expected,"UPDATE redirect_location_header_shapes: "+shown+" requests exactly "+str(expected)+": "+str(dl_urls(world)))
+  if followed: t.check(String(world.check.download.state)=="ready","UPDATE redirect_location_header_shapes: "+shown+" is followed to a verified pack: "+str(world.check.download))
+  else:
+   t.check(String(world.check.download.state)=="failed" and String(world.check.download.reason)==String(row[3]) and dl_parts(world).is_empty() and dl_state_bytes(world)==before,"UPDATE redirect_location_header_shapes: "+shown+" ends as "+String(row[3])+" and leaves no part: "+str(world.check.download))
+  download_free(world)
+
+# A Location that is not an absolute https:// address is never resolved against the request: it
+# is a failure of the redirect, whatever its relative shape.
+static func mirror_redirect_rejects_relative_location(t) -> void:
+ for target in ["/x","x","//host/x","./x","../x","?q=1","#frag","ftp://host/x"]:
+  var world=download_world("dl-relative")
+  var active=dl_install_active(world)
+  var before=dl_state_bytes(world)
+  world.steps=[dl_half(world),dl_redirect(String(target)),dl_good(world)]
+  world.check.download_patch(world.patch)
+  t.check(dl_urls(world)==[DL_URL,DL_MIRROR],"UPDATE mirror_redirect_rejects_relative_location: "+String(target)+" is never requested: "+str(dl_urls(world)))
+  t.check(String(world.check.download.state)=="failed" and dl_reasons(world)==["network","redirect_insecure"],"UPDATE mirror_redirect_rejects_relative_location: "+String(target)+" is redirect_insecure on the mirror: "+str(world.check.download))
+  t.check(dl_parts(world).is_empty() and dl_state_bytes(world)==before and world.store.load_state().active==active,"UPDATE mirror_redirect_rejects_relative_location: "+String(target)+" leaves no part and the installed state alone")
+  download_free(world)
+  var main=download_world("dl-relative-main")
+  main.steps=[dl_redirect(String(target)),dl_good(main)]
+  main.check.download_patch(main.patch)
+  t.check(dl_urls(main)==[DL_URL,DL_MIRROR] and dl_reasons(main)==["redirect"],"UPDATE mirror_redirect_rejects_relative_location: "+String(target)+" from the main link is a redirect failure and the mirror is next: "+str(dl_urls(main))+" "+str(dl_reasons(main)))
+  download_free(main)
+
+# Only status 200 is a pack. The five redirect statuses redirect (the main link fails on them, the
+# mirror follows a valid Location); every other status, 300 and 304 included, is http and is
+# never followed even when it carries a Location.
+static func download_status_domain(t) -> void:
+ var redirects=[301,302,303,307,308]
+ for status in [200,201,204,206,300,301,302,303,304,305,307,308,400,404,410,500,503]:
+  var code=int(status)
+  var is_redirect=code in redirects
+  var main=download_world("dl-status-main")
+  main.steps=[dl_good(main) if code==200 else dl_redirect(DL_HOP+"main",code),dl_good(main)]
+  main.check.download_patch(main.patch)
+  var main_reason="" if code==200 else ("redirect" if is_redirect else "http")
+  var main_urls=[DL_URL] if code==200 else [DL_URL,DL_MIRROR]
+  t.check(dl_urls(main)==main_urls and dl_reasons(main)==([] if code==200 else [main_reason]),"UPDATE download_status_domain: main "+str(code)+" is "+(main_reason if code!=200 else "accepted")+" and its Location is never requested: "+str(dl_urls(main))+" "+str(dl_reasons(main)))
+  download_free(main)
+  var mirror=download_world("dl-status-mirror")
+  var active=dl_install_active(mirror)
+  var before=dl_state_bytes(mirror)
+  mirror.steps=[dl_half(mirror),dl_good(mirror) if code==200 else dl_redirect(DL_HOP+"mirror",code),dl_good(mirror)]
+  mirror.check.download_patch(mirror.patch)
+  if code==200:
+   t.check(dl_urls(mirror)==[DL_URL,DL_MIRROR] and String(mirror.check.download.state)=="ready","UPDATE download_status_domain: mirror 200 is accepted: "+str(dl_urls(mirror)))
+  elif is_redirect:
+   t.check(dl_urls(mirror)==[DL_URL,DL_MIRROR,DL_HOP+"mirror"] and String(mirror.check.download.state)=="ready","UPDATE download_status_domain: mirror "+str(code)+" follows a valid Location: "+str(dl_urls(mirror)))
+  else:
+   t.check(dl_urls(mirror)==[DL_URL,DL_MIRROR] and String(mirror.check.download.state)=="failed" and dl_reasons(mirror)==["network","http"],"UPDATE download_status_domain: mirror "+str(code)+" is http and ends the download without a third request: "+str(dl_urls(mirror))+" "+str(mirror.check.download))
+   t.check(dl_parts(mirror).is_empty() and dl_state_bytes(mirror)==before and mirror.store.load_state().active==active,"UPDATE download_status_domain: mirror "+str(code)+" leaves no part and the installed state alone")
+  download_free(mirror)
+ # A 404 on the main link falls over to the mirror once, and a good mirror pack is accepted.
+ var gone=download_world("dl-status-gone")
+ gone.steps=[{"result":HTTPRequest.RESULT_SUCCESS,"status":404},dl_good(gone)]
+ gone.check.download_patch(gone.patch)
+ t.check(dl_urls(gone)==[DL_URL,DL_MIRROR] and String(gone.check.download.state)=="ready" and dl_reasons(gone)==["http"],"UPDATE download_status_domain: a 404 on the main link is http and the mirror pack is accepted: "+str(gone.check.download))
+ download_free(gone)
+
+# Declared sizes at the edges: one byte, the cap itself, and a body one byte off either way is
+# never committed. (A patch above the cap never becomes an offer: patch_entry_domain_and_compat.)
+static func download_size_boundaries(t) -> void:
+ var one=dl_sized_world("dl-size-one",PackedByteArray([0x5a]))
+ one.steps=[dl_good(one)]
+ one.check.download_patch(one.patch)
+ t.check(String(one.check.download.state)=="ready" and one.requests.size()==1 and int(one.requests[0].limit)==1,"UPDATE download_size_boundaries: a one-byte pack is requested with limit 1 and accepted: "+str(one.check.download)+" "+str(one.requests))
+ t.check(Manifest.verify_patch_file(one.store.patch_path(PATCH_A),1,String(one.patch.sha256)),"UPDATE download_size_boundaries: the one-byte pack is staged")
+ download_free(one)
+ var empty=dl_sized_world("dl-size-one-empty",PackedByteArray([0x5a]))
+ var nothing={"write":PackedByteArray()}
+ empty.steps=[nothing,nothing]
+ empty.check.download_patch(empty.patch)
+ t.check(String(empty.check.download.state)=="failed" and dl_reasons(empty)==["hash","hash"] and dl_parts(empty).is_empty() and empty.store.load_state().pending.is_empty(),"UPDATE download_size_boundaries: an empty body for a one-byte pack is hash on both sources and stages nothing: "+str(empty.check.download))
+ download_free(empty)
+ var long=download_world("dl-size-long")
+ var active=dl_install_active(long)
+ var before=dl_state_bytes(long)
+ var plus=PackedByteArray(long.content)
+ plus.append(0)
+ long.steps=[{"write":plus},{"write":plus}]
+ long.check.download_patch(long.patch)
+ t.check(String(long.check.download.state)=="failed" and dl_reasons(long)==["hash","hash"] and long.requests.size()==2,"UPDATE download_size_boundaries: a body one byte over the declared size is hash on both sources: "+str(long.check.download))
+ t.check(dl_parts(long).is_empty() and dl_state_bytes(long)==before and long.store.load_state().active==active and not FileAccess.file_exists(long.store.patch_path(PATCH_A)),"UPDATE download_size_boundaries: the over-long body is never committed")
+ download_free(long)
+ var cap=dl_sized_world("dl-size-cap",PackedByteArray([1]))
+ cap.patch.bytes=Manifest.MAX_PATCH_BYTES
+ cap.steps=[{},{}]
+ cap.check.download_patch(cap.patch)
+ var limits=cap.requests.map(func(row: Dictionary) -> int: return int(row.limit))
+ t.check(limits==[Manifest.MAX_PATCH_BYTES,Manifest.MAX_PATCH_BYTES] and dl_reasons(cap)==["hash","hash"],"UPDATE download_size_boundaries: a declared size at the cap is passed on unchanged and a missing body is hash: "+str(limits)+" "+str(dl_reasons(cap)))
+ download_free(cap)
+
+# Cancel and results that arrive after it, at every stage a download passes through. In each case
+# no part file is left and state.json is byte-identical; a late result changes nothing at all.
+static func download_cancel_and_late_results(t) -> void:
+ var late_ok=func(world: Dictionary) -> void:
+  if world.requests.size()>0: write_bytes(world.requests[world.requests.size()-1].file,world.content)
+  world.check.deliver_download(HTTPRequest.RESULT_SUCCESS,200,PackedStringArray())
+ var late_fail=func(world: Dictionary) -> void:
+  world.check.deliver_download(HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray())
+ # Before any request: idle, nothing to cancel, and a stray result is dropped.
+ var idle=download_world("dl-cancel-idle")
+ dl_install_active(idle)
+ var idle_state=dl_state_bytes(idle)
+ idle.check.cancel_download()
+ late_ok.call(idle)
+ late_fail.call(idle)
+ t.check(String(idle.check.download.state)=="idle" and idle.requests.is_empty() and idle.changes.is_empty() and dl_parts(idle).is_empty() and dl_state_bytes(idle)==idle_state,"UPDATE download_cancel_and_late_results: before any request a cancel and stray results change nothing: "+str(idle.check.download.state)+" "+str(idle.changes))
+ download_free(idle)
+ # While the main link downloads: a late failure must not start the mirror.
+ var main=download_world("dl-cancel-main")
+ dl_install_active(main)
+ var main_state=dl_state_bytes(main)
+ main.steps=[{"write":main.content.slice(0,50),"hold":true},dl_good(main)]
+ main.check.download_patch(main.patch)
+ main.check.cancel_download()
+ var main_seen=main.changes.size()
+ t.check(dl_parts(main).is_empty() and dl_state_bytes(main)==main_state,"UPDATE download_cancel_and_late_results: right after a main-link cancel no part exists and state.json is byte-identical: "+str(dl_parts(main)))
+ late_fail.call(main)
+ late_ok.call(main)
+ t.check(String(main.check.download.state)=="failed" and String(main.check.download.reason)=="cancelled" and main.check.download.attempts==[{"source":"url","reason":"cancelled"}] and main.requests.size()==1 and main.changes.size()==main_seen,"UPDATE download_cancel_and_late_results: a late failure and a late success after a main-link cancel are ignored: "+str(main.check.download)+" "+str(main.requests.size()))
+ t.check(dl_state_bytes(main)==main_state and not FileAccess.file_exists(main.store.patch_path(PATCH_A)),"UPDATE download_cancel_and_late_results: after the late results state.json is byte-identical and no pack was committed")
+ download_free(main)
+ # After the main link failed over: the mirror request is the one cancelled.
+ var gap=download_world("dl-cancel-mirror")
+ dl_install_active(gap)
+ var gap_state=dl_state_bytes(gap)
+ gap.steps=[dl_half(gap),{"write":gap.content.slice(0,50),"hold":true},dl_good(gap)]
+ gap.check.download_patch(gap.patch)
+ t.check(String(gap.check.download.source)=="mirror" and gap.requests.size()==2,"UPDATE download_cancel_and_late_results: the main failure put the download on the mirror: "+str(gap.requests.size()))
+ gap.check.cancel_download()
+ var gap_seen=gap.changes.size()
+ t.check(dl_parts(gap).is_empty() and dl_state_bytes(gap)==gap_state,"UPDATE download_cancel_and_late_results: right after a mirror cancel no part exists and state.json is byte-identical: "+str(dl_parts(gap)))
+ late_ok.call(gap)
+ late_fail.call(gap)
+ t.check(String(gap.check.download.state)=="failed" and String(gap.check.download.reason)=="cancelled" and gap.check.download.attempts==[{"source":"url","reason":"network"},{"source":"mirror","reason":"cancelled"}] and gap.requests.size()==2 and gap.changes.size()==gap_seen,"UPDATE download_cancel_and_late_results: a cancel on the mirror keeps both attempts and ignores late results: "+str(gap.check.download))
+ t.check(dl_state_bytes(gap)==gap_state and not FileAccess.file_exists(gap.store.patch_path(PATCH_A)),"UPDATE download_cancel_and_late_results: after the late results state.json is byte-identical and no pack was committed")
+ download_free(gap)
+ # In the middle of a followed redirect.
+ var hop=download_world("dl-cancel-hop")
+ dl_install_active(hop)
+ var hop_state=dl_state_bytes(hop)
+ hop.steps=[dl_half(hop),dl_redirect(DL_HOP+"1"),{"write":hop.content.slice(0,50),"hold":true},dl_good(hop)]
+ hop.check.download_patch(hop.patch)
+ hop.check.cancel_download()
+ var hop_parts=dl_parts(hop)
+ late_ok.call(hop)
+ t.check(String(hop.check.download.reason)=="cancelled" and hop.requests.size()==3 and hop_parts.is_empty() and dl_state_bytes(hop)==hop_state and not FileAccess.file_exists(hop.store.patch_path(PATCH_A)),"UPDATE download_cancel_and_late_results: a cancel on a followed hop stops there, leaves no part and ignores a late result: "+str(hop.requests.size())+" "+str(hop.check.download.state))
+ download_free(hop)
+ # After the pack was committed: the download is ready, a cancel and later results do not undo it.
+ var done=download_world("dl-cancel-done")
+ done.steps=[dl_good(done)]
+ done.check.download_patch(done.patch)
+ var done_state=dl_state_bytes(done)
+ var done_seen=done.changes.size()
+ done.check.cancel_download()
+ var done_parts=dl_parts(done)
+ late_fail.call(done)
+ late_ok.call(done)
+ t.check(String(done.check.download.state)=="ready" and done.changes.size()==done_seen and done.requests.size()==1,"UPDATE download_cancel_and_late_results: a cancel and late results after the commit leave the download ready: "+str(done.check.download.state)+" "+str(done.changes))
+ t.check(dl_state_bytes(done)==done_state and Manifest.verify_patch_file(done.store.patch_path(PATCH_A),int(done.patch.bytes),String(done.patch.sha256)) and done_parts.is_empty(),"UPDATE download_cancel_and_late_results: the committed pack and state.json survive a late cancel")
+ download_free(done)
+
+# patch.url and patch.mirror may be the same address. The failure of the first request then asks
+# that address once more, as for any mirror (docs/spec/update-check.md「来源失败」), and no more often.
+static func download_same_address_mirror(t) -> void:
+ var world=download_world("dl-same")
+ var active=dl_install_active(world)
+ var before=dl_state_bytes(world)
+ world.patch.mirror=DL_URL
+ world.steps=[dl_half(world),dl_half(world),dl_good(world)]
+ world.check.download_patch(world.patch)
+ t.check(dl_urls(world)==[DL_URL,DL_URL],"UPDATE download_same_address_mirror: the one address is asked exactly twice: "+str(dl_urls(world)))
+ t.check(String(world.check.download.state)=="failed" and dl_reasons(world)==["network","network"],"UPDATE download_same_address_mirror: both failures end the download as network: "+str(world.check.download))
+ t.check(dl_parts(world).is_empty() and dl_state_bytes(world)==before and world.store.load_state().active==active,"UPDATE download_same_address_mirror: no part is left and the installed state is untouched")
+ download_free(world)
+ var second=download_world("dl-same-second")
+ second.patch.mirror=DL_URL
+ second.steps=[dl_half(second),dl_good(second)]
+ second.check.download_patch(second.patch)
+ t.check(dl_urls(second)==[DL_URL,DL_URL] and String(second.check.download.state)=="ready" and dl_reasons(second)==["network"],"UPDATE download_same_address_mirror: the second request to the same address can still succeed: "+str(second.check.download))
+ download_free(second)
 
 # The notice phase is decided here and nowhere else.
 static func notice_phase_domain(t) -> void:
