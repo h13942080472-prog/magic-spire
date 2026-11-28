@@ -68,6 +68,9 @@ var _auto_suppressed=false
 var _received_last=0
 var _stalled=0.0
 var _ticker: Timer
+# Test seam: null keeps the real session judgement (scripted_run); a bool replaces it, so a suite
+# can stand as a player session (false) to exercise the auto_allowed gates it otherwise never reaches.
+var scripted_override=null
 
 func _ready() -> void:
  request=HTTPRequest.new()
@@ -107,7 +110,7 @@ static func scripted_run() -> bool:
 # factory default and the saved player preference must allow it, and the URL must be HTTPS.
 # check() itself is the manual entry and never consults the switch.
 func auto_allowed() -> bool:
- if scripted_run(): return false
+ if (scripted_run() if scripted_override==null else bool(scripted_override)): return false
  if not bool(ProjectSettings.get_setting("update/check_on_start",true)): return false
  if is_instance_valid(host) and host.display_settings!=null and not host.display_settings.update_check_enabled: return false
  return not _secure_url().is_empty()
@@ -301,6 +304,11 @@ func _begin_request(url: String) -> void:
 func _send_download(url: String) -> int:
  var held=_store()
  var file="" if held==null else String(held.staging_path(String(download.patch.get("to",""))))
+ # download_patch judged the path once; a staging directory that became unusable since is a local
+ # storage failure, not a reason to receive the body in memory (and it never changes the source).
+ if file.is_empty():
+  _source_failed("storage")
+  return OK
  var limit=int(download.patch.get("bytes",0))
  if download_transport.is_valid(): return download_transport.call(url,file,limit)
  if download_request==null: return ERR_UNCONFIGURED
