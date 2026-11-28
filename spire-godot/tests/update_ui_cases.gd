@@ -41,6 +41,8 @@ static func run(t) -> void:
  await web_download_opens_full_page(t)
  await full_notice_single_button_when_same_link(t)
  await auto_download_toggle_persists(t)
+ await startup_gate_follows_player_switch(t)
+ await stall_ticker_runs_only_while_downloading(t)
 
 # ---- fixtures -------------------------------------------------------------------------
 
@@ -663,3 +665,46 @@ static func auto_download_toggle_persists(t) -> void:
  await Click.press(t,"HomeUpdateInstall")
  await t.frames()
  t.check(download_urls(options)==[Cases.DL_URL],"UPDATE auto_download_toggle_persists: the manual install still downloads with the switch off: "+str(download_urls(options)))
+
+# docs/spec/update-check.md「输入域」自动检查门槛: the suite itself is a scripted run, which the gate
+# always refuses, so the case stands the session up as a player session through
+# update_check.gd::scripted_override and judges the player switch on its own. A host without the
+# switch off passes; the switch off refuses and _start_update_check sends nothing and downloads nothing.
+# A missing host (no switch to read) is not pinned here.
+static func startup_gate_follows_player_switch(t) -> void:
+ var options=patch_options("gate")
+ var ui=await boot(t,options)
+ var check=ui.update_check
+ t.check(not check.auto_allowed(),"UPDATE startup_gate_follows_player_switch: a scripted run never auto-checks, whatever the switch says")
+ check.scripted_override=false
+ t.check(is_instance_valid(check.host) and ui.display_settings.update_check_enabled and check.auto_allowed(),"UPDATE startup_gate_follows_player_switch: a player session with the switch on and a host auto-checks")
+ ui.display_settings.update_check_enabled=false
+ t.check(not check.auto_allowed(),"UPDATE startup_gate_follows_player_switch: the switch off refuses the automatic check")
+ ui._start_update_check()
+ await t.frames(3)
+ t.check(options.calls.is_empty() and options.downloads.is_empty(),"UPDATE startup_gate_follows_player_switch: the switch off sends no check request and no download request: "+str(options.calls)+" "+str(options.downloads))
+ ui.display_settings.update_check_enabled=true
+ ui._start_update_check()
+ await t.frames(3)
+ t.check(options.calls.size()==2 and options.downloads.size()==1,"UPDATE startup_gate_follows_player_switch: the switch on lets the startup entry check and download: "+str(options.calls)+" "+str(options.downloads))
+
+# docs/spec/update-check.md「补丁下载」卡住检测: the stalled-source rule runs on the node's own timer,
+# so the case reads the real wiring (not a hand-called _poll_progress): the timer runs at the tick
+# length while downloading, is connected to _poll_progress, and is stopped after a cancel, a failure
+# and a completed download.
+static func stall_ticker_runs_only_while_downloading(t) -> void:
+ var options=patch_options("ticker")
+ var ui=await boot_patch(t,options)
+ var check=ui.update_check
+ var ticker=check._ticker
+ t.check(String(check.download.state)=="downloading" and ticker!=null and ticker.is_inside_tree() and not ticker.is_stopped(),"UPDATE stall_ticker_runs_only_while_downloading: the ticker runs while a download does: "+str(check.download.state))
+ t.check(ticker!=null and is_equal_approx(ticker.wait_time,Check.DOWNLOAD_TICK_SECONDS) and ticker.timeout.is_connected(check._poll_progress),"UPDATE stall_ticker_runs_only_while_downloading: the ticker ticks at DOWNLOAD_TICK_SECONDS and feeds _poll_progress")
+ if ticker==null: return
+ check.cancel_download()
+ t.check(String(check.download.reason)=="cancelled" and ticker.is_stopped(),"UPDATE stall_ticker_runs_only_while_downloading: a cancel stops the ticker")
+ options.dl_steps=[{"result":HTTPRequest.RESULT_CANT_CONNECT,"status":0},{"result":HTTPRequest.RESULT_CANT_CONNECT,"status":0}]
+ check.download_patch(options.patch)
+ t.check(String(check.download.state)=="failed" and ticker.is_stopped(),"UPDATE stall_ticker_runs_only_while_downloading: a failed download stops the ticker: "+str(check.download.state))
+ options.dl_steps=[good_step(options)]
+ check.download_patch(options.patch)
+ t.check(String(check.download.state)=="ready" and ticker.is_stopped(),"UPDATE stall_ticker_runs_only_while_downloading: a completed download stops the ticker: "+str(check.download.state))

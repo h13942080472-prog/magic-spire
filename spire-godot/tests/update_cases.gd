@@ -141,6 +141,7 @@ static func run(t) -> void:
  download_size_boundaries(t)
  download_cancel_and_late_results(t)
  download_same_address_mirror(t)
+ download_blank_target_fails_as_storage(t)
  engine_mounter_loads_a_real_pack(t)
  suite_leaves_res_build_writable(t)
 
@@ -2192,6 +2193,28 @@ static func notice_phase_domain(t) -> void:
  for row in rows:
   var phase=UpdateCheck.notice_phase(row[1],row[2])
   t.check(phase==String(row[3]),"UPDATE notice_phase_domain: "+String(row[0])+" is "+String(row[3])+": "+phase)
+
+# A store whose staging directory stops being usable once the download has started: the first
+# staging_path answer (download_patch's own judgement) is real, every later one is blank.
+class BlankingStore extends Store:
+ var answered=0
+ func staging_path(to: String) -> String:
+  answered+=1
+  return super(to) if answered==1 else ""
+
+# download_patch judges the staging path once; _send_download must not stream into memory when the
+# path went blank afterwards: no request, failure `storage`, and no fall-over to the mirror.
+static func download_blank_target_fails_as_storage(t) -> void:
+ var world=download_world("dl-blank")
+ var blank=BlankingStore.new(world.store.root)
+ world.check.store=blank
+ world.check.download_patch(world.patch)
+ var check=world.check
+ t.check(world.requests.is_empty(),"UPDATE download_blank_target_fails_as_storage: a blank target path sends no request: "+str(world.requests))
+ t.check(String(check.download.state)=="failed" and String(check.download.reason)=="storage","UPDATE download_blank_target_fails_as_storage: the download fails as storage: "+str(check.download))
+ t.check(dl_reasons(world)==["storage"] and String(check.download.source)=="url","UPDATE download_blank_target_fails_as_storage: a local storage failure never moves to the mirror: "+str(check.download.attempts)+" "+str(check.download.source))
+ t.check(world.changes==["downloading","failed"],"UPDATE download_blank_target_fails_as_storage: one change per transition: "+str(world.changes))
+ download_free(world)
 
 static func suite_leaves_res_build_writable(t) -> void:
  run_ends_with_writable_check(t)

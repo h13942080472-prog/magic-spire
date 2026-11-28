@@ -1490,6 +1490,38 @@
       "find": " _begin_request(String(download.patch.get(\"mirror\",\"\")))",
       "replace": " if String(download.patch.get(\"mirror\",\"\"))!=String(download.patch.get(\"url\",\"\")): _begin_request(String(download.patch.get(\"mirror\",\"\")))",
       "suite": "update"
+    },
+    "startup_gate_follows_player_switch": {
+      "file": "update/update_check.gd",
+      "find": " if is_instance_valid(host) and host.display_settings!=null and not host.display_settings.update_check_enabled: return false",
+      "replace": " pass",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "stall_ticker_runs_only_while_downloading": {
+      "file": "update/update_check.gd",
+      "find": "   if _ticker.is_stopped(): _ticker.start()",
+      "replace": "   if _ticker.is_stopped(): pass",
+      "suite": "update",
+      "execution": "ui"
+    },
+    "download_blank_target_fails_as_storage": {
+      "file": "update/update_check.gd",
+      "find": " if file.is_empty():",
+      "replace": " if file.is_empty() and false:",
+      "suite": "update"
+    },
+    "update_redirect_scan_scope": {
+      "file": "tests/architecture_cases.gd",
+      "find": " files.append_array(script_files(\"res://\"+name))",
+      "replace": " if name==\"update\": files.append_array(script_files(\"res://\"+name))",
+      "suite": "architecture"
+    },
+    "update_redirect_pattern_shapes": {
+      "file": "tests/architecture_cases.gd",
+      "find": "const UPDATE_REDIRECT_PATTERN=\"[\\\"']Loca\"+\"tion[\\\"']|(?i:",
+      "replace": "const UPDATE_REDIRECT_PATTERN=\"[\\\"']Loca\"+\"tionX[\\\"']|(?i:",
+      "suite": "architecture"
     }
   }
 }

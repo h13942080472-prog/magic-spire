@@ -1179,6 +1179,8 @@ static func run(t) -> void:
  update_verify_single_entry(t)
  update_http_single_entry(t)
  update_redirect_single_entry(t)
+ update_redirect_scan_scope(t)
+ update_redirect_pattern_shapes(t)
  update_jump_single_entry(t)
  update_restart_single_entry(t)
  update_sign_single_entry(t)
@@ -6656,13 +6658,56 @@ static func update_http_single_entry(t) -> void:
 
 # docs/spec/update-check-dependencies.md「单一路径」: a redirect target is read from the response
 # in exactly one place, so the https-only and hop-limit rules cannot be bypassed by a second
-# reader. The pattern spells the header name quoted (as a "location:" prefix or a lower-cased
-# comparison); the word alone is far too common in core/ to scan for. The scan covers the update
-# surface only: the feedback uploader (ui/feedback_report.gd) follows its own Apps Script redirect,
-# a different feature outside this surface (same boundary as update_http_single_entry).
+# reader. The scan covers every source .gd of the project (all top-level directories except tests/
+# and build/), so a reader added anywhere is red. The one allowed exception is named in
+# UPDATE_REDIRECT_ALLOWED with its reason: the feedback uploader follows its own Apps Script redirect
+# (a fixed host, only 302/303, its own hop budget, GET probes only), which is a different feature
+# with different trust, status and method rules, not the patch download's redirect semantic. The
+# pattern is UPDATE_REDIRECT_PATTERN; the word alone is far too common in core/ to scan for.
+const UPDATE_REDIRECT_ALLOWED=["ui/feedback_report.gd::_completed"]
+const UPDATE_REDIRECT_PATTERN="[\"']Loca"+"tion[\"']|(?i:[\"']loca"+"tion\\s*:|to_lower\\(\\)[^\\n]*[\"']loca"+"tion[\"'])"
+
+# Every source .gd outside tests/ and build/ (hidden directories are skipped as well).
+static func update_repo_source_files() -> Array:
+ var files=[]
+ var handle=DirAccess.open("res://")
+ if handle==null: return files
+ for name in handle.get_directories():
+  if name in ["tests","build"] or String(name).begins_with("."): continue
+  files.append_array(script_files("res://"+name))
+ for name in handle.get_files():
+  if String(name).ends_with(".gd"): files.append("res://"+name)
+ files.sort()
+ return files
+
 static func update_redirect_single_entry(t) -> void:
- var sites=update_source_sites(update_feature_files(),"(?i)([\"']loca"+"tion\\s*:|to_lower\\(\\)[^\\n]*[\"']loca"+"tion[\"'])")
- t.check(sites==["update/update_check.gd::_redirect_target"],"DEP update_redirect_single_entry: the Location header is read only in update/update_check.gd::_redirect_target; a second reader on the update surface is red: "+str(sites))
+ var sites=update_source_sites(update_repo_source_files(),UPDATE_REDIRECT_PATTERN)
+ var expected=["update/update_check.gd::_redirect_target"]+UPDATE_REDIRECT_ALLOWED
+ expected.sort()
+ t.check(sites==expected,"DEP update_redirect_single_entry: the Location header is read only in update/update_check.gd::_redirect_target and the allowed feedback upload follow "+str(UPDATE_REDIRECT_ALLOWED)+"; a reader anywhere else in the project is red: "+str(sites))
+
+# The scan of update_redirect_single_entry must keep reaching the whole project: it sees the update,
+# ui and core directories, never reads the test or build trees, and finds the allowed exception.
+static func update_redirect_scan_scope(t) -> void:
+ var files=update_repo_source_files()
+ var directories=[]
+ for path in files:
+  var top=String(path).trim_prefix("res://").split("/")[0]
+  if top not in directories: directories.append(top)
+ t.check("update" in directories and "ui" in directories and "core" in directories,"DEP update_redirect_scan_scope: the Location scan reaches update, ui and core: "+str(directories))
+ t.check("tests" not in directories and "build" not in directories,"DEP update_redirect_scan_scope: the Location scan never reads tests or build: "+str(directories))
+ t.check("res://ui/feedback_report.gd" in files,"DEP update_redirect_scan_scope: the allowed feedback upload file is inside the scan, so the allowance can be judged stale")
+
+# The pattern must catch each way the header name is spelled and ignore the unrelated word.
+static func update_redirect_pattern_shapes(t) -> void:
+ var regex=RegEx.new()
+ t.check(regex.compile(UPDATE_REDIRECT_PATTERN)==OK,"DEP update_redirect_pattern_shapes: the pattern compiles")
+ var read_shapes=[" if h.to_lower().begins_with(\"loca"+"tion:\"): continue"," if name.to_lower()==\"loca"+"tion\": return v"," if name==\"Loca"+"tion\": return v"," var x=\"LOCA"+"TION: \"+url"]
+ for line in read_shapes:
+  t.check(regex.search(line)!=null,"DEP update_redirect_pattern_shapes: a header read is matched: "+line)
+ var other_shapes=[" return room.get(\"loca"+"tion\",\"\")"," var floor_name=view.get(\"run_header\",{}).get(\"loca"+"tion\",\"\")"," label.text=\"the Loca"+"tion of the tower\""]
+ for line in other_shapes:
+  t.check(regex.search(line)==null,"DEP update_redirect_pattern_shapes: an unrelated use of the word is not matched: "+line)
 
 # docs/spec/update-check-dependencies.md「单一路径」: the patch restart starts a process in exactly one
 # place, so a second launcher cannot skip the ready-state guard or the quit-after-launch order.
