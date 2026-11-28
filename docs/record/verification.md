@@ -5409,7 +5409,7 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
 ## 2026-11-29 补丁下载返工批：重定向全仓扫描、自动检查门槛、卡住计时器接线（`update/update_check.gd`、`tests/update_cases.gd`、`tests/update_ui_cases.gd`、`tests/architecture_cases.gd`）
 
 域：`update/update_check.gd` 的 `scripted_override` 测试接缝与 `_send_download` 空目标早退；`Location` 单一入口判据改为全仓扫描（含一处显式放行）；规则分类 `update`、`architecture`，窗口分类 `update`；打包与发布不在本条内。
-基线 HEAD `51679c3`，源码为本批三个提交之后的 HEAD。沙盒 `%APPDATA%` 为工作区外的独立目录；真实 `%APPDATA%\Godotpp_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
+基线 HEAD `51679c3`，源码为本批三个提交之后的 HEAD。沙盒 `%APPDATA%` 为工作区外的独立目录；真实 `%APPDATA%\Godot\app_userdata` 为 23 项，开工与交回时目录名与修改时间一致。
 
 - 新增 5 条具名 check：`update_redirect_scan_scope`、`update_redirect_pattern_shapes`（架构）、`download_blank_target_fails_as_storage`（规则）、`startup_gate_follows_player_switch`、`stall_ticker_runs_only_while_downloading`（窗口）；`update_redirect_single_entry` 改扫全仓（不含 `tests/`、`build/`），只放行 `ui/feedback_report.gd::_completed`。依赖表判据总数 128 条（规则 86、窗口 27、架构 15）。
 - 生成物：`tools/check-index.ps1 -Write` 后零漂移（退出 0）；`build_state_readers.gd --verify` 退出 0；`tools/check-docs.ps1` `DOCS PASS: 53 rule-class document(s), 4233 reference(s) checked`。
