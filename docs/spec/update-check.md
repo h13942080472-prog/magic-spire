@@ -430,6 +430,8 @@ func _on_update_download_progress(received: int, total: int) -> void  # 只改�
   不是字符串的元素并提示加引号，不转换；`pwsh -File` 形式的参数本来就是字符串，裸写可用。`-KeyId` 只收字母、
   数字、`_`、`-`，末尾多一个换行也拒绝。完成时的摘要行回显 `version`、`revoked`、`key_id`、`serial` 与平台，
   签名前对照核对。
+- 补丁列表参数：`-WindowsPatchMeta`／`-WindowsPatchUrl`／`-WindowsPatchMirror` 既收逗号连接的单个字符串（`pwsh -File`），也收字符串数组（会话内 `&` 调用）；
+  每个元素按逗号拆开、修剪首尾空白、丢弃空项，0 个补丁写 `"patches": []`；三个列表个数不一致即拒绝，报错写出三个个数，且不写输出。
 - 哈希单一来源：Android 的 `bytes`／`sha256` 直接取自 `tools/package-android.ps1` 写在 APK 旁的
   `manifest.json`，不重算，且其 `version` 必须等于 `-Version`；因此 `-AndroidUrl`／`-AndroidMirror` 必须指向
   APK 本体，不能指向含说明与许可的 Android ZIP（大小与哈希会对不上所链接的文件）。Windows 发行 ZIP 在
@@ -475,6 +477,8 @@ func _on_update_download_progress(received: int, total: int) -> void  # 只改�
 由 `export_patch_engine_failure_leaves_nothing` 与 `export_patch_engine_error_log_is_failure` 取证（同样不启动引擎）；
 `Assert-UpdateManifest` 对补丁条目的六条回读规则经 pwsh 真实运行 `tests/fixtures/update/manifest-check/` 的夹具，由
 `update_manifest_patch_entries_are_judged` 取证；
+`tools/update-manifest.ps1` 经 pwsh 真实运行（不启动引擎、不联网、不签名）：0、1、2 个补丁，逗号单字符串（`-File`）与字符串数组（`&` 调用）两种传参形态，读回清单里补丁条目的数量与字段，三个列表个数不一致被拒且不写清单，由
+`update_manifest_script_patch_lists` 取证（单元素列表曾被 PowerShell 展开成字符串）；空白与空元素被修剪丢弃，由 `update_manifest_script_patch_list_blanks` 取证；
 其余发布侧脚本的拒签与拒绝路径没有常驻门禁，证据是脚本实跑日志；唯一签名入口与唯一清单写出点
 由 architecture 的三条发布侧单点判据按源码文本钉住。
 

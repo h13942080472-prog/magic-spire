@@ -72,6 +72,8 @@ static func run(t) -> void:
  private_key_table_entry_is_rejected(t)
  openssl_signed_manifest_interops(t)
  release_scripts_manifest_interops(t)
+ update_manifest_script_patch_lists(t)
+ update_manifest_script_patch_list_blanks(t)
  unknown_schema_is_rejected(t,pair,keys)
  missing_platform_yields_none(t,pair,keys)
  revoked_current_yields_notice(t,pair,keys)
@@ -434,6 +436,89 @@ static func release_scripts_manifest_interops(t) -> void:
  for platform in RELEASE_LINKS:
   var rejected=Manifest.evaluate(tampered,signature,keys,CURRENT,platform)
   t.check(changed==1 and rejected.get("kind","")=="none" and rejected.get("reason","")=="signature","UPDATE release_scripts_manifest_interops: "+platform+": a one-byte edit after signing is a signature failure: "+str(rejected)+" changed="+str(changed))
+
+# Runs tools/update-manifest.ps1 itself (no engine, no network, no signing) over the input domain of
+# -WindowsPatchMeta/-WindowsPatchUrl/-WindowsPatchMirror and reads the manifest it writes.
+# Count: 0, 1 and 2 entries. Form: "file" is `pwsh -File`, where a comma-joined list arrives as one
+# string; "array" is `pwsh -Command "& script … @('a','b')"`, the maintainer's in-session call, where
+# the list arrives as a string array (OS.execute cannot build an array argument any other way).
+# A single entry is the first-patch case: a list helper that lets PowerShell unroll its one-element
+# array hands the caller a string, and the script reads a file named after the string's first
+# character instead of the metadata. Blank and empty elements are trimmed and dropped; lists of
+# unequal length are refused before anything is read, naming the three counts.
+static func update_manifest_script_patch_lists(t) -> void:
+ patch_list_cases(t,"update_manifest_script_patch_lists",[0,1,2,5,6])
+
+# The blank half of the same domain: elements with surrounding whitespace and empty elements are
+# trimmed and dropped, and lists that are blank throughout are zero patches.
+static func update_manifest_script_patch_list_blanks(t) -> void:
+ patch_list_cases(t,"update_manifest_script_patch_list_blanks",[3,4])
+
+static func patch_list_cases(t, name: String, wanted: Array) -> void:
+ var root=boot_root("manifest-script-"+name)
+ var release=ProjectSettings.globalize_path(RELEASE_DIRECTORY)
+ var folder=ProjectSettings.globalize_path(root)
+ var meta=[release+"patch-meta.json",folder+"/patch-meta-b.json"]
+ var second={"from":"0.18.2","to":"0.18.4","bytes":411,"sha256":"1".repeat(64)}
+ write_bytes(root+"/patch-meta-b.json",JSON.stringify(second).to_utf8_buffer())
+ var entries=[
+  {"from":"0.18.3","to":"0.18.4","url":"https://u.example/p1.pck","mirror":"https://m.example/p1.pck","bytes":300,"sha256":"055b1b485b603b674669f034a48c39a78fd8fa3694a4b4f9f93702d9474cde83"},
+  {"from":"0.18.2","to":"0.18.4","url":"https://u.example/p2.pck","mirror":"https://m.example/p2.pck","bytes":411,"sha256":"1".repeat(64)}]
+ var urls=[entries[0].url,entries[1].url]
+ var mirrors=[entries[0].mirror,entries[1].mirror]
+ # [label, meta list, url list, mirror list, expected entry indexes (-1: refused)]
+ var cases=[
+  ["0 patches, flags absent",null,null,null,[]],
+  ["1 patch",[meta[0]],[urls[0]],[mirrors[0]],[0]],
+  ["2 patches",meta,urls,mirrors,[0,1]],
+  ["blank and empty elements are dropped",[meta[0]," ","",meta[1]],[" "+urls[0]+" ","",urls[1]],["",mirrors[0],"  ",mirrors[1]],[0,1]],
+  ["all-blank lists are zero patches",[" "],[" "],[" "],[]],
+  ["unequal lists (2, 1 and 2) are refused",meta,[urls[0]],mirrors,[-1]],
+  ["a list without its partners is refused",[meta[0]],null,null,[-1]]]
+ for form in ["file","array"]:
+  for index in wanted:
+   var spec=cases[index]
+   var label=form+": "+String(spec[0])
+   var out=folder+"/manifest-%s-%d.json" % [form,index]
+   var exit_code=-1
+   var output=[]
+   var lists=[["WindowsPatchMeta",spec[1]],["WindowsPatchUrl",spec[2]],["WindowsPatchMirror",spec[3]]]
+   var script=ProjectSettings.globalize_path("res://tools/update-manifest.ps1")
+   var common={"Version":RELEASE_VERSION,"NotesFile":release+"notes.txt","Serial":"4","KeyId":RELEASE_KEY_ID,"Out":out,
+    "WindowsZip":release+"windows.zip","WindowsUrl":"https://u.example/z.zip","WindowsMirror":"https://m.example/z.zip"}
+   if form=="file":
+    var args=["-NoProfile","-File",script]
+    for key in common: args.append_array(["-"+key,common[key]])
+    for pair in lists:
+     if pair[1]!=null: args.append_array(["-"+pair[0],",".join(pair[1])])
+    exit_code=OS.execute("pwsh",PackedStringArray(args),output,true)
+   else:
+    var command="& '"+script+"'"
+    for key in common: command+=" -"+key+" '"+String(common[key]).replace("'","''")+"'"
+    for pair in lists:
+     if pair[1]!=null: command+=" -"+pair[0]+" @("+", ".join((pair[1] as Array).map(func(item):return "'"+String(item).replace("'","''")+"'"))+")"
+    exit_code=OS.execute("pwsh",PackedStringArray(["-NoProfile","-Command",command]),output,true)
+   var text="".join(output)
+   var refused=(spec[4] as Array)==[-1]
+   if refused:
+    t.check(exit_code!=0 and not FileAccess.file_exists(out),"UPDATE "+name+": "+label+": the script refuses and writes no manifest: exit="+str(exit_code)+" "+text.left(400))
+    var counts=text.contains("2, 1 and 2 given") if index==5 else text.contains("1, 0 and 0 given")
+    t.check(counts,"UPDATE "+name+": "+label+": the error names the three list counts: "+text.left(400))
+    continue
+   t.check(exit_code==0 and FileAccess.file_exists(out),"UPDATE "+name+": "+label+": the script writes the manifest: exit="+str(exit_code)+" "+text.left(600))
+   if exit_code!=0 or not FileAccess.file_exists(out): continue
+   var parser=JSON.new()
+   var read=parser.parse(FileAccess.get_file_as_string(out))==OK and parser.data is Dictionary
+   var patches=parser.data.get("platforms",{}).get("windows-x64",{}).get("patches",null) if read else null
+   var want=spec[4] as Array
+   t.check(patches is Array and (patches as Array).size()==want.size(),"UPDATE "+name+": "+label+": the manifest holds that many patch entries (an empty list stays an empty array): "+str(patches))
+   if not (patches is Array) or (patches as Array).size()!=want.size(): continue
+   for position in range(want.size()):
+    var entry=(patches as Array)[position]
+    var wrong=[]
+    for key in entries[want[position]]:
+     if entry.get(key,null)!=entries[want[position]][key]: wrong.append(key)
+    t.check(wrong.is_empty(),"UPDATE "+name+": "+label+": entry "+str(position)+" carries the metadata and links of its own list position: wrong="+str(wrong)+" entry="+str(entry))
 
 static func unknown_schema_is_rejected(t, pair: Array, keys: Dictionary) -> void:
  var offer=judge(bytes_of(document("0.18.4",{"schema":2})),pair,keys)

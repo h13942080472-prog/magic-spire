@@ -65,6 +65,7 @@
 | 键表条目是私钥 PEM 时一律 `key`，签名有效也不放行 | `tests/update_cases.gd::private_key_table_entry_is_rejected`（规则分类 `update`） |
 | OpenSSL 签名夹具验签通过；签后改一字节→`signature` | `tests/update_cases.gd::openssl_signed_manifest_interops`（规则分类 `update`） |
 | 两份发布侧脚本的产出在两个平台都验签为 `notice`，字段等于脚本输入（Android 哈希等于包清单、Windows 哈希等于 ZIP 独立重算）；签后改一字节→`signature` | `tests/update_cases.gd::release_scripts_manifest_interops`（规则分类 `update`） |
+| `update-manifest.ps1` 实际运行：0、1、2 个补丁 × 逗号单字符串（`-File`）／字符串数组（`-Command` 内 `&` 调用），清单里补丁条目数量（0 个为空数组）与 `from`、`to`、`url`、`mirror`、`bytes`、`sha256` 各按列表位置对应；空白与空元素被修剪丢弃；三个列表个数不一致被拒且不写清单 | `tests/update_cases.gd::update_manifest_script_patch_lists`（个数与传参形态、拒绝）、`update_manifest_script_patch_list_blanks`（空白与空元素），规则分类均为 `update` |
 | `schema` 不是 1→`schema` | `tests/update_cases.gd::unknown_schema_is_rejected`（规则分类 `update`） |
 | 清单缺当前平台→`platform` | `tests/update_cases.gd::missing_platform_yields_none`（规则分类 `update`） |
 | 当前版本被撤回→`notice` 且 `revoked=true` | `tests/update_cases.gd::revoked_current_yields_notice`（规则分类 `update`） |
@@ -253,7 +254,7 @@
   由一次本机回环明文 HTTP 探针取证，结果登记在 `docs/record/verification.md`，不是常驻门禁。
 - 「立即重启」的真实进程交接（成品里新进程启动、挂载 pending、旧进程退出且无文件争用）没有常驻判据：窗口判据只在 `process_launcher`／`quit_request` 记录器上钉住调用顺序与参数；
   `--script` 运行里启动检查的延迟调用不会自动发起（`auto_allowed` 为假），窗口用例直接调 `check()`，与延迟启动走同一入口。
-- 补丁导出与补丁条目的拒绝路径中，`export-patch.ps1` 的参数拒绝、基线源取不到（除 `baseline-unavailable` 一行）、`update-manifest.ps1` 的补丁参数拒绝没有常驻门禁，
+- 补丁导出与补丁条目的拒绝路径中，`export-patch.ps1` 的参数拒绝、基线源取不到（除 `baseline-unavailable` 一行）、`update-manifest.ps1` 的其余补丁参数拒绝（元信息缺字段、元信息文件不存在等）没有常驻门禁（0、1、2 个补丁、两种传参形态与三个列表个数不一致的拒绝由 `update_manifest_script_patch_lists` 钉住，空白与空元素由 `update_manifest_script_patch_list_blanks` 钉住），
   证据是脚本实跑日志；`export_patch_feasibility_domain` 只钉住可行性判定本身，`export_patch_requires_release_packs_root` 只钉住导出前的内容包根断言，
   两条引擎步骤判据钉住失败出口的清理。`Assert-UpdateManifest` 的补丁条目回读规则由 `update_manifest_patch_entries_are_judged` 常驻钉住。
 - 引擎步骤里「包文件不存在」这一支没有独立判据：`Get-Item` 在包缺失时同样抛错，去掉该子句不改变结果，故不为它留检查。
