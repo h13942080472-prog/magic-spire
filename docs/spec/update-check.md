@@ -348,8 +348,8 @@ const MAX_PATCH_BYTES = 268435456    # 256 MiB
 由 `export_patch_engine_failure_leaves_nothing` 与 `export_patch_engine_error_log_is_failure` 取证（同样不启动引擎）；
 `Assert-UpdateManifest` 对补丁条目的六条回读规则经 pwsh 真实运行 `tests/fixtures/update/manifest-check/` 的夹具，由
 `update_manifest_patch_entries_are_judged` 取证；
-`tools/update-manifest.ps1` 经 pwsh 真实运行（不启动引擎、不联网、不签名），分别给 1 个与 2 个补丁，读回清单里补丁条目的数量与字段，由
-`update_manifest_script_patch_lists` 取证（单元素列表曾被 PowerShell 展开成字符串）；
+`tools/update-manifest.ps1` 经 pwsh 真实运行（不启动引擎、不联网、不签名）：0、1、2 个补丁，逗号单字符串（`-File`）与字符串数组（`&` 调用）两种传参形态，读回清单里补丁条目的数量与字段，三个列表个数不一致被拒且不写清单，由
+`update_manifest_script_patch_lists` 取证（单元素列表曾被 PowerShell 展开成字符串）；空白与空元素被修剪丢弃，由 `update_manifest_script_patch_list_blanks` 取证；
 其余发布侧脚本的拒签与拒绝路径没有常驻门禁，证据是脚本实跑日志；唯一签名入口与唯一清单写出点
 由 architecture 的三条发布侧单点判据按源码文本钉住。
 

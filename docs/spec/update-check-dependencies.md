@@ -197,7 +197,7 @@
   `tests/update_cases.gd::effective_version_requires_mount` 只钉住等价的另一种缺陷：引擎拒绝挂载时仍记录有效版本。
 - 补丁导出在真实成品上的行为没有常驻门禁：`tools/package.ps1` 出基线包（它断言 `PACKS_ROOT` 为发布值 `adjacent`）后 `tools/export-patch.ps1` 的真实导出、
   内容包被改一字节时的拒绝与无输出，只能实跑取证，结果登记在验证记录；成品叠加启动、公网上传与下载、重定向与镜像回退属后续的下载与交互。
-- 补丁导出与补丁条目的拒绝路径中，`export-patch.ps1` 的参数拒绝、基线源取不到（除 `baseline-unavailable` 一行）、`update-manifest.ps1` 的补丁参数拒绝（列表个数不一致、元信息缺字段等）没有常驻门禁（正常的 1 个与 2 个补丁输入由 `update_manifest_script_patch_lists` 钉住），
+- 补丁导出与补丁条目的拒绝路径中，`export-patch.ps1` 的参数拒绝、基线源取不到（除 `baseline-unavailable` 一行）、`update-manifest.ps1` 的其余补丁参数拒绝（元信息缺字段、元信息文件不存在等）没有常驻门禁（0、1、2 个补丁、两种传参形态与三个列表个数不一致的拒绝由 `update_manifest_script_patch_lists` 钉住，空白与空元素由 `update_manifest_script_patch_list_blanks` 钉住），
   证据是脚本实跑日志；`export_patch_feasibility_domain` 只钉住可行性判定本身，`export_patch_requires_release_packs_root` 只钉住导出前的内容包根断言，
   两条引擎步骤判据钉住失败出口的清理。`Assert-UpdateManifest` 的补丁条目回读规则由 `update_manifest_patch_entries_are_judged` 常驻钉住。
 - 引擎步骤里「包文件不存在」这一支没有独立判据：`Get-Item` 在包缺失时同样抛错，去掉该子句不改变结果，故不为它留检查。
