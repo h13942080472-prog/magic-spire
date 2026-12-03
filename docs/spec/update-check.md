@@ -304,6 +304,9 @@ func _on_update_download_progress(received: int, total: int) -> void  # 只改�
 - 下载在后台进行，主页其它按钮照常可用；局内收到状态变化只记录，回到主页时按阶段显示，不弹窗。
 - 重启（`_restart_for_update`）：只在 `download.state=="ready"` 时执行；以 `OS.get_executable_path()` 与 `OS.get_cmdline_args()` 启动新进程，
   返回的 pid 大于 0 才退出当前进程（先启动、后退出）；否则不退出，置重启失败并重建主页。新进程按「引导挂载与版本身份」挂载 pending 补丁。
+  新进程只保证带上 `OS.get_cmdline_args()` 返回的参数；引擎自己解析掉的启动参数（例如 `--verbose`、`--rendering-driver`）不保证传给新进程，
+  以这类参数启动的玩家，重启后回到缺省值。这是有意的取舍，不是缺陷：成品玩家通常不带引擎参数，需要时手动重开即可。
+  依据：Windows 成品整链实测，父进程以 `--verbose --quit-after --position --resolution` 启动，经「立即重启」拉起的新进程命令行只有可执行文件路径。
 - 界面只读 `update_check.offer`、`update_check.download` 与 `notice_phase`，不写 `user://updates`、不调存储写函数、不比较版本、不校验包体。
 - 文案：`ui.update.patch.notice`、`.install`、`.web`、`.downloading`、`.cancel`、`.ready`、`.restart`、`.later`、`.failed`、`.retry`、`.restart_failed`，
   失败原因 `ui.update.patch.reason.<id>`（`network`、`http`、`size`、`hash`、`redirect`、`storage`、`cancelled`；三种重定向失败共用 `redirect`），
