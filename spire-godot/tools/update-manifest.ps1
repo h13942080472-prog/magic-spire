@@ -107,9 +107,11 @@ if (-not (Test-Path -LiteralPath $outDirectory -PathType Container)) { throw "-O
 $windows = Test-PlatformGroup ([ordered]@{ WindowsZip = $WindowsZip; WindowsUrl = $WindowsUrl; WindowsMirror = $WindowsMirror })
 $android = Test-PlatformGroup ([ordered]@{ AndroidManifest = $AndroidManifest; AndroidUrl = $AndroidUrl; AndroidMirror = $AndroidMirror })
 # Patch lists: comma-separated elements; the three lists describe the same entries, in step.
+# The leading comma keeps the array whole: PowerShell unrolls a function's output, so a bare
+# one-element array would reach the caller as a string and [0] would be its first character.
 function Split-PatchList {
     param([string[]]$Values)
-    return @(@($Values) | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    return ,@(@($Values) | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 $patchMetaList = Split-PatchList $WindowsPatchMeta
 $patchUrlList = Split-PatchList $WindowsPatchUrl

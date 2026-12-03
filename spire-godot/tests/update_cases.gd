@@ -72,6 +72,7 @@ static func run(t) -> void:
  private_key_table_entry_is_rejected(t)
  openssl_signed_manifest_interops(t)
  release_scripts_manifest_interops(t)
+ update_manifest_script_patch_lists(t)
  unknown_schema_is_rejected(t,pair,keys)
  missing_platform_yields_none(t,pair,keys)
  revoked_current_yields_notice(t,pair,keys)
@@ -409,6 +410,46 @@ static func release_scripts_manifest_interops(t) -> void:
  for platform in RELEASE_LINKS:
   var rejected=Manifest.evaluate(tampered,signature,keys,CURRENT,platform)
   t.check(changed==1 and rejected.get("kind","")=="none" and rejected.get("reason","")=="signature","UPDATE release_scripts_manifest_interops: "+platform+": a one-byte edit after signing is a signature failure: "+str(rejected)+" changed="+str(changed))
+
+# Runs tools/update-manifest.ps1 itself (no engine, no network, no signing) with one and with
+# two patch entries and reads the manifest it writes. A single entry is the first-patch case: a
+# list helper that lets PowerShell unroll its one-element array hands the caller a string, and
+# the script reads a file named after the string's first character instead of the metadata.
+static func update_manifest_script_patch_lists(t) -> void:
+ var name="update_manifest_script_patch_lists"
+ var root=boot_root("manifest-script")
+ var release=ProjectSettings.globalize_path(RELEASE_DIRECTORY)
+ var meta_paths=[release+"patch-meta.json",ProjectSettings.globalize_path(root)+"/patch-meta-b.json"]
+ var second={"from":"0.18.2","to":"0.18.4","bytes":411,"sha256":"1".repeat(64)}
+ write_bytes(root+"/patch-meta-b.json",JSON.stringify(second).to_utf8_buffer())
+ var expected=[
+  {"from":"0.18.3","to":"0.18.4","url":"https://u.example/p1.pck","mirror":"https://m.example/p1.pck","bytes":300,"sha256":"055b1b485b603b674669f034a48c39a78fd8fa3694a4b4f9f93702d9474cde83"},
+  {"from":"0.18.2","to":"0.18.4","url":"https://u.example/p2.pck","mirror":"https://m.example/p2.pck","bytes":411,"sha256":"1".repeat(64)}]
+ for count in [1,2]:
+  var label="%d patch(es)" % count
+  var chosen=expected.slice(0,count)
+  var out=ProjectSettings.globalize_path(root)+"/manifest-%d.json" % count
+  var args=["-NoProfile","-File",ProjectSettings.globalize_path("res://tools/update-manifest.ps1"),
+   "-Version",RELEASE_VERSION,"-NotesFile",release+"notes.txt","-Serial","4","-KeyId",RELEASE_KEY_ID,"-Out",out,
+   "-WindowsZip",release+"windows.zip","-WindowsUrl","https://u.example/z.zip","-WindowsMirror","https://m.example/z.zip",
+   "-WindowsPatchMeta",",".join(meta_paths.slice(0,count)),
+   "-WindowsPatchUrl",",".join(chosen.map(func(entry):return entry.url)),
+   "-WindowsPatchMirror",",".join(chosen.map(func(entry):return entry.mirror))]
+  var output=[]
+  var exit_code=OS.execute("pwsh",PackedStringArray(args),output,true)
+  t.check(exit_code==0 and FileAccess.file_exists(out),"UPDATE "+name+": "+label+": the script writes the manifest: exit="+str(exit_code)+" "+"".join(output).left(600))
+  if exit_code!=0 or not FileAccess.file_exists(out): continue
+  var parser=JSON.new()
+  var read=parser.parse(FileAccess.get_file_as_string(out))==OK and parser.data is Dictionary
+  var patches=parser.data.get("platforms",{}).get("windows-x64",{}).get("patches",null) if read else null
+  t.check(patches is Array and (patches as Array).size()==count,"UPDATE "+name+": "+label+": the manifest holds that many patch entries: "+str(patches))
+  if not (patches is Array) or (patches as Array).size()!=count: continue
+  for index in range(count):
+   var entry=(patches as Array)[index]
+   var wrong=[]
+   for key in chosen[index]:
+    if entry.get(key,null)!=chosen[index][key]: wrong.append(key)
+   t.check(wrong.is_empty(),"UPDATE "+name+": "+label+": entry "+str(index)+" carries the metadata and links of its own list position: wrong="+str(wrong)+" entry="+str(entry))
 
 static func unknown_schema_is_rejected(t, pair: Array, keys: Dictionary) -> void:
  var offer=judge(bytes_of(document("0.18.4",{"schema":2})),pair,keys)

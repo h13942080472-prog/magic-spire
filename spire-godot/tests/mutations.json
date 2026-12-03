@@ -932,6 +932,12 @@
       "replace": "var release=(platforms as Dictionary).values()[0].get(\"full\",{})",
       "suite": "update"
     },
+    "update_manifest_script_patch_lists": {
+      "file": "tools/update-manifest.ps1",
+      "find": "    return ,@(@($Values)",
+      "replace": "    return @(@($Values)",
+      "suite": "update"
+    },
     "update_module_is_a_leaf": {
       "file": "update/update_check.gd",
       "find": "const SIGNATURE_SUFFIX=\".sig\"",
