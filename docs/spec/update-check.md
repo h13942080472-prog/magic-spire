@@ -304,6 +304,8 @@ const MAX_PATCH_BYTES = 268435456    # 256 MiB
   不是字符串的元素并提示加引号，不转换；`pwsh -File` 形式的参数本来就是字符串，裸写可用。`-KeyId` 只收字母、
   数字、`_`、`-`，末尾多一个换行也拒绝。完成时的摘要行回显 `version`、`revoked`、`key_id`、`serial` 与平台，
   签名前对照核对。
+- 补丁列表参数：`-WindowsPatchMeta`／`-WindowsPatchUrl`／`-WindowsPatchMirror` 既收逗号连接的单个字符串（`pwsh -File`），也收字符串数组（会话内 `&` 调用）；
+  每个元素按逗号拆开、修剪首尾空白、丢弃空项，0 个补丁写 `"patches": []`；三个列表个数不一致即拒绝，报错写出三个个数，且不写输出。
 - 哈希单一来源：Android 的 `bytes`／`sha256` 直接取自 `tools/package-android.ps1` 写在 APK 旁的
   `manifest.json`，不重算，且其 `version` 必须等于 `-Version`；因此 `-AndroidUrl`／`-AndroidMirror` 必须指向
   APK 本体，不能指向含说明与许可的 Android ZIP（大小与哈希会对不上所链接的文件）。Windows 发行 ZIP 在

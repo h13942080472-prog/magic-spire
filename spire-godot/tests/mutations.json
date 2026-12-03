@@ -938,6 +938,12 @@
       "replace": "    return @(@($Values)",
       "suite": "update"
     },
+    "update_manifest_script_patch_list_blanks": {
+      "file": "tools/update-manifest.ps1",
+      "find": "    return ,@(@($Values) | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })",
+      "replace": "    return ,@(@($Values) | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() })",
+      "suite": "update"
+    },
     "update_module_is_a_leaf": {
       "file": "update/update_check.gd",
       "find": "const SIGNATURE_SUFFIX=\".sig\"",

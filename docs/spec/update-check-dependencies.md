@@ -65,7 +65,7 @@
 | 键表条目是私钥 PEM 时一律 `key`，签名有效也不放行 | `tests/update_cases.gd::private_key_table_entry_is_rejected`（规则分类 `update`） |
 | OpenSSL 签名夹具验签通过；签后改一字节→`signature` | `tests/update_cases.gd::openssl_signed_manifest_interops`（规则分类 `update`） |
 | 两份发布侧脚本的产出在两个平台都验签为 `notice`，字段等于脚本输入（Android 哈希等于包清单、Windows 哈希等于 ZIP 独立重算）；签后改一字节→`signature` | `tests/update_cases.gd::release_scripts_manifest_interops`（规则分类 `update`） |
-| `update-manifest.ps1` 实际运行：给 1 个与给 2 个补丁，清单里补丁条目数量与 `from`、`to`、`url`、`mirror`、`bytes`、`sha256` 各按列表位置对应 | `tests/update_cases.gd::update_manifest_script_patch_lists`（规则分类 `update`） |
+| `update-manifest.ps1` 实际运行：0、1、2 个补丁 × 逗号单字符串（`-File`）／字符串数组（`-Command` 内 `&` 调用），清单里补丁条目数量（0 个为空数组）与 `from`、`to`、`url`、`mirror`、`bytes`、`sha256` 各按列表位置对应；空白与空元素被修剪丢弃；三个列表个数不一致被拒且不写清单 | `tests/update_cases.gd::update_manifest_script_patch_lists`（个数与传参形态、拒绝）、`update_manifest_script_patch_list_blanks`（空白与空元素），规则分类均为 `update` |
 | `schema` 不是 1→`schema` | `tests/update_cases.gd::unknown_schema_is_rejected`（规则分类 `update`） |
 | 清单缺当前平台→`platform` | `tests/update_cases.gd::missing_platform_yields_none`（规则分类 `update`） |
 | 当前版本被撤回→`notice` 且 `revoked=true` | `tests/update_cases.gd::revoked_current_yields_notice`（规则分类 `update`） |
