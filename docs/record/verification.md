@@ -5301,3 +5301,13 @@ Godot 4.7.2 专项 66 项断言通过。两个部位各承受两段「浑身解�
 - 验证源码 `c74b97a`。Godot 4.7.2 运行 `20261127T121103588-31344`，文档检查通过，存档及更新规则共 2179 项通过，更新界面 79 项通过。单独调用两个 PR 新增的架构判据，36 项通过。两个冻结索引由项目工具重建。
 - 设置导入夹具补测关闭自动更新，覆盖已有设置逐文件保留、设置写失败时不写完成标记。沿用部分存档已落盘后保护目标目录的规则，旧目录保留原文件。Linux 旧目录大小写按平台路径修正，仅静态复核。
 - 中间集成源码 `e9910ea` 的键盘及更新界面通过，显示分类仍红，29 条不同错误与 v0.18.4 的 UI 日志逐条一致。未重跑全量，未导出安装包或验证真机。
+
+## 2026-12-02｜安卓官方模拟器上的发布包启动探针（模拟器探针，非真机验收）
+
+- 域：已发布的 v0.18.4 安卓包（包名 `org.magic.spire`，启动入口 `com.godot.game.GodotAppLauncher`）在官方 Android Emulator 上能否安装、启动并画出主界面。不涉及源码改动；探针脚本与原始日志留在工作区外，未入库。
+- 环境：Android Emulator 37.3.10，platform-tools 37.0.3，系统镜像 `android-34` Google APIs x86_64，宿主加速 WHPX（`emulator -accel-check` 输出 `WHPX(10.0.26300) is installed and usable.`）；无窗口启动（`-no-window -no-audio -no-boot-anim -no-snapshot`），`sys.boot_completed=1`。安装包取自上游 Release v0.18.4，sha256 与同一 Release 的 `SHA256SUMS.txt` 一致；`adb install -r` 输出 `Success`。
+- 启动前在模拟器内执行 `settings put secure immersive_mode_confirmations confirmed`，避免系统全屏提示遮挡截图；全程不做点击或输入。
+- `-gpu host`：启动后 10、30 秒为 Godot 启动画面，60、120 秒为游戏主菜单（目视：标题、开始新游戏、存档与继续、设置等按钮俱在）；前台窗口始终为游戏，进程号不变，`logcat` 无 `FATAL EXCEPTION`。
+- `-gpu swiftshader_indirect`（纯软件渲染）：60、120 秒近乎纯黑；`logcat` 有 7 次 `SceneShaderGLES3: Program linking failed: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`，出自引擎内置场景着色器（`drivers/gles3/shader_gles3.cpp`），不是项目自定义着色器。项目在移动端同样用兼容渲染器（`spire-godot/project.godot` 的 `renderer/rendering_method.mobile="gl_compatibility"`），日志记 `renderingDevice: opengl3`。
+- 判读：首次启动在翻译层上约需 40–60 秒到主菜单，判画面至少等 60 秒。软件渲染黑屏是该渲染器 uniform 上限过低所致；真机 GPU 的上限通常更高，但未实测。
+- 未验证：安卓真机（含不同 GPU 的 GLES3 上限）；触屏输入；对局流程；性能。本条是模拟器探针，不作为真机验收。
